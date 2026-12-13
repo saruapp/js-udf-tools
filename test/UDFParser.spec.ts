@@ -150,7 +150,7 @@ describe('renderUdfHtml', () => {
 
     expect(html).toContain('<header>');
     expect(html).toContain('<footer>');
-    expect(html).toContain('<li>');
+    expect(html).toContain('<li style=');
     expect(html).toContain('class="udf-tab"');
     expect(html).toContain('break-after:page');
     expect(html).toContain('src="data:image/jpeg;base64,/9j/4AAQSkZJRg=="');
@@ -401,5 +401,57 @@ describe('renderUdfHtml — sayfa ayrımı (Rev 2026-12-13)', () => {
 
     expect(html).not.toContain('udf-page');
     expect(count(html, 'break-after:page')).toBeGreaterThan(0);
+  });
+});
+
+describe('renderUdfHtml — self-contained metrikler (Rev 2026-12-13 (2))', () => {
+  const doc = (paragraph: Record<string, unknown>): ParsedUdfDocument => ({
+    template: { format_id: 'test' },
+    content: 'Kisa metin',
+    properties: {
+      pageFormat: {
+        mediaSizeName: '1',
+        leftMargin: 70.86,
+        rightMargin: 70.86,
+        topMargin: 56.69,
+        bottomMargin: 56.69,
+        paperOrientation: 'portrait',
+      },
+    },
+    styles: [{ name: 'default', family: 'Times New Roman', size: 12 }],
+    elements: [
+      {
+        type: 'paragraph',
+        alignment: 0,
+        contents: [{ startOffset: 0, length: 10 }],
+        ...paragraph,
+      },
+    ],
+  });
+
+  it('varsayılan satır aralığı ve dış boşlukları inline yazar', () => {
+    const html = renderUdfHtml(doc({}));
+
+    // `<style>` varsayılanlarıyla aynı değerler artık inline taşınır.
+    expect(html).toContain('line-height:1.15');
+    expect(html).toContain('margin-top:0pt');
+    expect(html).toContain('margin-bottom:0pt');
+  });
+
+  it('verilmiş LineSpacing/SpaceBefore/SpaceAfter değerlerini korur', () => {
+    const html = renderUdfHtml(
+      doc({ lineSpacing: 1.5, spaceBefore: 6, spaceAfter: 3 }),
+    );
+
+    expect(html).toContain('line-height:1.5');
+    expect(html).toContain('margin-top:6pt');
+    expect(html).toContain('margin-bottom:3pt');
+  });
+
+  it('paper düzeninde de aynı metrikleri taşır', () => {
+    const html = renderUdfHtml(doc({}), { layout: 'paper' });
+
+    expect(html).toContain('line-height:1.15');
+    expect(html).toContain('margin-top:0pt');
   });
 });

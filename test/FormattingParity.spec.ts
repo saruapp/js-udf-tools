@@ -134,4 +134,27 @@ describe('UDF biçim paritesi', () => {
     expect(xml).toMatch(/NumberType="NUMBER_TYPE_ROMAN_BIG_DOT"/);
     expect(xml).toMatch(/NumberSetted="6"/);
   });
+
+  /**
+   * Rev 2026-12-13 (2) — yazıcı bayt-stabilitesi.
+   *
+   * `renderUdfHtml`'e inline metrik eklemek **yazıcıyı etkilemez**: aynı HTML
+   * aynı `content.xml`'i üretir, varsayılan paragraf `LineSpacing` yazmaz
+   * (UYAP editörünün varsayılanı korunur). Bu test, resmî UDF formatından
+   * sapma olmadığını gözlemlenebilir kılar.
+   */
+  it('render değişikliği UDF yazıcısını etkilemez (LineSpacing yazılmaz)', async () => {
+    const { xml } = await convert('<p>Varsayılan aralık</p><p>İkinci</p>');
+
+    expect(xml).not.toContain('LineSpacing=');
+    expect(xml).toContain('Alignment="0"');
+  });
+
+  it('render çıktısı aynı UDF için deterministiktir', async () => {
+    const { bytes } = await convert('<p>Deterministik</p>');
+    const first = await parseUdf(bytes);
+    const second = await parseUdf(bytes);
+
+    expect(renderUdfHtml(first)).toBe(renderUdfHtml(second));
+  });
 });

@@ -206,6 +206,13 @@ const paper = renderUdfHtml(doc, { layout: 'paper' }); // ekran için A4 kâğı
   kapsayıcıda (telefon tarayıcısı veya RN WebView) `zoom` ile orantılı küçülür; **betik
   gerektirmez**, `sandbox` iframe'de güvenle kullanılır.
 
+Çıktı **gerçekten self-contained** (0.3.2): her paragraf açık `line-height`
+(varsayılan `1.15`) ve `margin-top`/`margin-bottom` (varsayılan `0pt`) taşır. Böylece
+yalnız inline CSS okuyan tüketiciler (ör. DOCX dönüştürücüleri, RN WebView) `<style>`
+varsayılanlarını kaçırmaz; aynı HTML her yerde aynı satır metrikleriyle dizilir.
+Bu değişiklik **UDF yazıcısını etkilemez** (üretilen `content.xml` aynı; UYAP editörü
+dosyayı açar).
+
 Sayfa ayrımı (`paginate`, 0.3.1):
 - `paper` düzeninde **varsayılan açık**: gövde, tahmini yükseklik modeline göre birden
   çok `.udf-page` bloğuna bölünür (her sayfada üstbilgi/altbilgi tekrarı, yazdırmada

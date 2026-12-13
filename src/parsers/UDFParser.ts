@@ -389,6 +389,17 @@ function cssOf(style: ResolvedStyle): string {
   return css.join(';');
 }
 
+/** Varsayılan satır aralığı — `<style>` bloğundaki `body` değeriyle aynı. */
+const DEFAULT_LINE_SPACING = 1.15;
+
+/**
+ * Paragraf CSS'i (Rev 2026-12-13 (2)).
+ *
+ * `line-height` ve dış boşluklar **her paragrafta açık** yazılır: yalnız inline
+ * CSS okuyan tüketiciler (DOCX dönüştürücüleri, RN WebView) `<style>` bloğundaki
+ * varsayılanları görmediği için kendi varsayılanlarını uyguluyordu. Değerler
+ * eski `<style>` varsayılanlarıyla aynıdır → görünür değişiklik yok.
+ */
 function paragraphCss(paragraph: UDFParagraph): string {
   const css: string[] = [];
   const alignment = ALIGNMENTS[paragraph.alignment] ?? 'left';
@@ -396,11 +407,13 @@ function paragraphCss(paragraph: UDFParagraph): string {
   if (paragraph.leftIndent) css.push(`margin-left:${paragraph.leftIndent}pt`);
   if (paragraph.rightIndent) css.push(`margin-right:${paragraph.rightIndent}pt`);
   if (paragraph.firstLineIndent) css.push(`text-indent:${paragraph.firstLineIndent}pt`);
-  if (paragraph.spaceBefore) css.push(`margin-top:${paragraph.spaceBefore}pt`);
-  if (paragraph.spaceAfter) css.push(`margin-bottom:${paragraph.spaceAfter}pt`);
-  if (paragraph.lineSpacing && paragraph.lineSpacing !== 1) {
-    css.push(`line-height:${paragraph.lineSpacing}`);
-  }
+  css.push(`margin-top:${paragraph.spaceBefore ?? 0}pt`);
+  css.push(`margin-bottom:${paragraph.spaceAfter ?? 0}pt`);
+  const lineSpacing =
+    paragraph.lineSpacing && paragraph.lineSpacing > 0
+      ? paragraph.lineSpacing
+      : DEFAULT_LINE_SPACING;
+  css.push(`line-height:${lineSpacing}`);
   return css.join(';');
 }
 
