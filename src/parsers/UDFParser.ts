@@ -14,6 +14,7 @@ import {
 } from '../models/UDFElements';
 import { UDFProperties } from '../models/UDFProperties';
 import { UDFStyle } from '../models/UDFStyles';
+import { paginateDocument } from './pagination';
 
 /** Parsed model — kept as an alias so callers can name the direction. */
 export type ParsedUdfDocument = UDFDocument;
@@ -75,6 +76,8 @@ function parseStyle(node: XmlNode): UDFStyle {
     italic: boolAttr(node, 'italic'),
     underline: boolAttr(node, 'underline'),
     strikethrough: boolAttr(node, 'strikethrough'),
+    subscript: boolAttr(node, 'subscript'),
+    superscript: boolAttr(node, 'superscript'),
     foreground: numberAttr(node, 'foreground'),
     background: numberAttr(node, 'background'),
     parent: textAttr(node, 'parent'),
@@ -92,6 +95,8 @@ function parseContent(node: XmlNode): UDFContentReference {
     italic: boolAttr(node, 'italic'),
     underline: boolAttr(node, 'underline'),
     strikethrough: boolAttr(node, 'strikethrough'),
+    subscript: boolAttr(node, 'subscript'),
+    superscript: boolAttr(node, 'superscript'),
     foreground: numberAttr(node, 'foreground'),
     background: numberAttr(node, 'background'),
     style: textAttr(node, 'style'),
@@ -129,9 +134,17 @@ function parseParagraph(node: XmlNode): UDFParagraph {
     firstLineIndent: numberAttr(node, 'FirstLineIndent'),
     spaceBefore: numberAttr(node, 'SpaceBefore'),
     spaceAfter: numberAttr(node, 'SpaceAfter'),
-    lineSpacing: numberAttr(node, 'LineSpacing'),
+    // UDF ek aralık saklar; editör/model CSS çarpanı kullanır (çarpan = 1 + ek).
+    lineSpacing: (() => {
+      const extra = numberAttr(node, 'LineSpacing');
+      return extra !== undefined ? Math.round((1 + extra) * 1000) / 1000 : undefined;
+    })(),
     bulleted: boolAttr(node, 'Bulleted'),
     numbered: boolAttr(node, 'Numbered'),
+    bulletType: textAttr(node, 'BulletType'),
+    numberType: textAttr(node, 'NumberType'),
+    listId: numberAttr(node, 'ListId'),
+    numberSetted: numberAttr(node, 'NumberSetted'),
     listLevel: numberAttr(node, 'ListLevel'),
     tabStops: textAttr(node, 'TabSet'),
     style: textAttr(node, 'style'),
@@ -283,6 +296,8 @@ interface ResolvedStyle {
   italic?: boolean;
   underline?: boolean;
   strikethrough?: boolean;
+  subscript?: boolean;
+  superscript?: boolean;
   foreground?: number;
   background?: number;
 }
@@ -344,6 +359,8 @@ function resolveStyle(
     if (style.italic !== undefined) resolved.italic = style.italic;
     if (style.underline !== undefined) resolved.underline = style.underline;
     if (style.strikethrough !== undefined) resolved.strikethrough = style.strikethrough;
+    if (style.subscript !== undefined) resolved.subscript = style.subscript;
+    if (style.superscript !== undefined) resolved.superscript = style.superscript;
     if (style.foreground !== undefined) resolved.foreground = style.foreground;
     if (style.background !== undefined) resolved.background = style.background;
   }
@@ -423,11 +440,16 @@ function renderParagraphContent(
       italic: reference.italic,
       underline: reference.underline,
       strikethrough: reference.strikethrough,
+      subscript: reference.subscript,
+      superscript: reference.superscript,
       foreground: reference.foreground,
       background: reference.background,
     });
     const css = cssOf(resolved);
-    out += css ? `<span style="${css}">${escapeHtml(text)}</span>` : escapeHtml(text);
+    let html = css ? `<span style="${css}">${escapeHtml(text)}</span>` : escapeHtml(text);
+    if (resolved.subscript) html = `<sub>${html}</sub>`;
+    else if (resolved.superscript) html = `<sup>${html}</sup>`;
+    out += html;
     visible = true;
   }
   return visible ? out : '';
@@ -535,6 +557,18 @@ function renderPageCss(properties: UDFProperties): string {
 export interface RenderUdfHtmlOptions {
   /** `flow` (varsayılan) = akış/PDF; `paper` = ekran için A4 kâğıt düzeni. */
   layout?: 'flow' | 'paper';
+  /**
+   * Sayfa ayrımı (Rev 2026-12-13).
+   *
+   * - `layout: 'paper'` → varsayılan `true`: gövde, tahmini yüksekliğe göre
+   *   birden çok `.udf-page` bloğuna bölünür (görüntüleyici; her sayfada
+   *   üstbilgi/altbilgi tekrarı).
+   * - `layout: 'flow'` → varsayılan `false`: PDF/DOCX'i Chromium/Word kendisi
+   *   sayfalar; tahmini kesme çift sayfalama üretirdi. `true` verilirse
+   *   sayfalar arasına `break-after:page` konur (üstbilgi bir kez başta,
+   *   altbilgi bir kez sonda).
+   */
+  paginate?: boolean;
 }
 
 /**
@@ -549,6 +583,10 @@ export interface RenderUdfHtmlOptions {
  * - `paper` — ekran için A4 kâğıt: `.udf-page` sarmalayıcı, `pageFormat`
  *   kenar boşlukları, koyu zemin + gölge. Dar kapsayıcıda (telefon tarayıcısı
  *   veya RN WebView) `zoom` ile orantılı küçülür; betik gerekmez.
+ *
+ * `paginate` (Rev 2026-12-13): `paper` varsayılanı `true` → içerik A4
+ * yüksekliğine göre birden çok `.udf-page` bloğuna bölünür; `flow` varsayılanı
+ * `false` → kesme yalnız açık `<page-break>` elemanlarından gelir.
  */
 export function renderUdfHtml(doc: ParsedUdfDocument, options: RenderUdfHtmlOptions = {}): string {
   const styles = styleMap(doc.styles);
@@ -560,9 +598,19 @@ export function renderUdfHtml(doc: ParsedUdfDocument, options: RenderUdfHtmlOpti
     .filter((element): element is UDFFooter => element.type === 'footer')
     .map((footer) => `<footer>${renderElements(doc, styles, footer.paragraphs, true)}</footer>`)
     .join('');
+  const bodyElements = doc.elements.filter(
+    (element) => element.type !== 'header' && element.type !== 'footer',
+  );
   const body = renderElements(doc, styles, doc.elements, false);
 
   if (options.layout === 'paper') {
+    const pages = options.paginate === false ? [bodyElements] : paginateDocument(doc);
+    const sheets = pages
+      .map(
+        (elements) =>
+          `<div class="udf-page">${headers}${renderElements(doc, styles, elements, false)}${footers}</div>`,
+      )
+      .join('');
     return `<!doctype html>
 <html lang="tr">
 <head>
@@ -581,11 +629,41 @@ td{border:0.5pt solid #000;padding:2pt 4pt;vertical-align:top}
 img{max-width:100%}
 .udf-sheet-viewport{container-type:inline-size;width:100%;min-height:100vh;padding:24px 12px;background:#e9edf2;overflow:auto}
 .udf-page{width:21cm;min-height:29.7cm;margin:0 auto;padding:${paperPadding(doc.properties)};background:#fff;box-shadow:0 10px 30px rgba(15,23,42,0.18);zoom:min(1, calc(100cqw / 21cm))}
-@media print{html,.udf-sheet-viewport{background:#fff}.udf-sheet-viewport{padding:0}.udf-page{width:auto;min-height:0;padding:0;box-shadow:none;zoom:1}}
+.udf-page + .udf-page{margin-top:18px}
+@media print{html,.udf-sheet-viewport{background:#fff}.udf-sheet-viewport{padding:0}.udf-page{width:auto;min-height:0;padding:0;box-shadow:none;zoom:1;break-after:page}.udf-page:last-child{break-after:auto}}
 </style>
 </head>
 <body>
-<div class="udf-sheet-viewport"><div class="udf-page">${headers}${body}${footers}</div></div>
+<div class="udf-sheet-viewport">${sheets}</div>
+</body>
+</html>`;
+  }
+
+  // `flow` + `paginate:true`: tahmini sayfa sınırlarına açık kesme koy.
+  if (options.paginate === true) {
+    const pages = paginateDocument(doc);
+    const joined = pages
+      .map((elements) => renderElements(doc, styles, elements, false))
+      .join('<div style="break-after:page"></div>');
+    return `<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+${renderPageCss(doc.properties)}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Times New Roman',serif;font-size:12pt;line-height:1.15;color:#000}
+p{margin:0;white-space:pre-wrap}
+header,footer{display:block;margin:0 0 6pt}
+table{border-collapse:collapse;width:100%}
+td{border:0.5pt solid #000;padding:2pt 4pt;vertical-align:top}
+.udf-tab{white-space:pre}
+img{max-width:100%}
+</style>
+</head>
+<body>
+${headers}${joined}${footers}
 </body>
 </html>`;
   }

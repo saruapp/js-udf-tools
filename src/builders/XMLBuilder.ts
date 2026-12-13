@@ -99,9 +99,18 @@ export class XMLBuilder {
       attrs.FirstLineIndent = p.firstLineIndent;
     if (p.spaceBefore) attrs.SpaceBefore = p.spaceBefore;
     if (p.spaceAfter) attrs.SpaceAfter = p.spaceAfter;
-    if (p.lineSpacing && p.lineSpacing !== 1) attrs.LineSpacing = p.lineSpacing;
+    // UDF, satır aralığını "ek aralık" olarak saklar: çarpan − 1.
+    // 1.0 → atlanır (tek satır), 2.0 → 1.0, 2.5 → 1.5.
+    if (p.lineSpacing !== undefined) {
+      const extra = Math.round((p.lineSpacing - 1) * 1000) / 1000;
+      if (extra > 0) attrs.LineSpacing = extra;
+    }
     if (p.bulleted) attrs.Bulleted = p.bulleted;
     if (p.numbered) attrs.Numbered = p.numbered;
+    if (p.bulletType) attrs.BulletType = p.bulletType;
+    if (p.numberType) attrs.NumberType = p.numberType;
+    if (p.listId !== undefined) attrs.ListId = p.listId;
+    if (p.numberSetted !== undefined && p.numberSetted !== 0) attrs.NumberSetted = p.numberSetted;
     if (p.listLevel !== undefined && p.listLevel !== 0) attrs.ListLevel = p.listLevel;
     if (p.tabStops) attrs.TabSet = p.tabStops;
 
@@ -129,6 +138,8 @@ export class XMLBuilder {
       if (content.italic) contentAttrs.italic = content.italic;
       if (content.underline) contentAttrs.underline = content.underline;
       if (content.strikethrough) contentAttrs.strikethrough = content.strikethrough;
+      if (content.subscript) contentAttrs.subscript = content.subscript;
+      if (content.superscript) contentAttrs.superscript = content.superscript;
       if (content.foreground !== undefined) contentAttrs.foreground = content.foreground;
       if (content.background !== undefined) contentAttrs.background = content.background;
       pElem.ele('content', contentAttrs);

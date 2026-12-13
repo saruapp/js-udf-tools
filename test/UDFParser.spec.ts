@@ -322,3 +322,84 @@ describe('renderUdfHtml — paper layout (SPEC 9.27 Rev)', () => {
     expect(html).not.toContain('<script');
   });
 });
+
+describe('renderUdfHtml — sayfa ayrımı (Rev 2026-12-13)', () => {
+  const longDoc = (): ParsedUdfDocument => ({
+    template: { format_id: 'test' },
+    content: 'Kisa',
+    properties: {
+      pageFormat: {
+        mediaSizeName: '1',
+        leftMargin: 70.86,
+        rightMargin: 70.86,
+        topMargin: 56.69,
+        bottomMargin: 56.69,
+        paperOrientation: 'portrait',
+      },
+    },
+    styles: [{ name: 'default', family: 'Times New Roman', size: 12 }],
+    elements: [
+      { type: 'header', paragraphs: [{ type: 'paragraph', alignment: 1, contents: [] }] },
+      ...Array.from({ length: 60 }, () => ({
+        type: 'paragraph' as const,
+        alignment: 0,
+        contents: [{ startOffset: 0, length: 4 }],
+      })),
+      { type: 'footer', paragraphs: [{ type: 'paragraph', alignment: 2, contents: [] }] },
+    ],
+  });
+
+  const count = (html: string, needle: string) => html.split(needle).length - 1;
+
+  it('paper düzeninde taşan gövdeyi birden çok .udf-page olarak üretir', () => {
+    const html = renderUdfHtml(longDoc(), { layout: 'paper' });
+
+    expect(count(html, 'class="udf-page"')).toBeGreaterThan(1);
+    // üstbilgi/altbilgi her sayfada tekrarlanır
+    expect(count(html, '<header>')).toBe(count(html, 'class="udf-page"'));
+    expect(count(html, '<footer>')).toBe(count(html, 'class="udf-page"'));
+    // yazdırmada her sayfa ayrı kâğıt
+    expect(html).toContain('break-after:page');
+  });
+
+  it('tek sayfaya sığan belgede tek .udf-page kalır', () => {
+    const html = renderUdfHtml(
+      {
+        ...longDoc(),
+        elements: [
+          {
+            type: 'paragraph',
+            alignment: 0,
+            contents: [{ startOffset: 0, length: 4 }],
+          },
+        ],
+      },
+      { layout: 'paper' },
+    );
+
+    expect(count(html, 'class="udf-page"')).toBe(1);
+  });
+
+  it('paginate:false ile paper tek sayfaya döner (geri uyum)', () => {
+    const html = renderUdfHtml(longDoc(), { layout: 'paper', paginate: false });
+
+    expect(count(html, 'class="udf-page"')).toBe(1);
+    expect(count(html, '<header>')).toBe(1);
+  });
+
+  it('flow düzeninin varsayılan çıktısı değişmez (tahmini kesme yok)', () => {
+    const html = renderUdfHtml(longDoc());
+
+    expect(html).not.toContain('udf-page');
+    expect(html).not.toContain('udf-sheet-viewport');
+    expect(html).not.toContain('break-after:page');
+    expect(count(html, '<header>')).toBe(1);
+  });
+
+  it('flow düzeninde paginate:true tahmini kesme noktaları ekler', () => {
+    const html = renderUdfHtml(longDoc(), { paginate: true });
+
+    expect(html).not.toContain('udf-page');
+    expect(count(html, 'break-after:page')).toBeGreaterThan(0);
+  });
+});

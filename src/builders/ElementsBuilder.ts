@@ -18,6 +18,7 @@ export class ElementsBuilder {
   private computedStyles: Map<HTMLElement, Record<string, string>>;
   private allPieces: TextPiece[] = [];
   private imageOffsets: Map<HTMLElement, number> = new Map();
+  private listIdCounter = 0;
 
   constructor(stylesBuilder: StylesBuilder) {
     this.stylesBuilder = stylesBuilder;
@@ -94,14 +95,16 @@ export class ElementsBuilder {
       }
       // Liste elemanları
       else if (tag === 'li') {
-        const parent = block.parentNode;
+        const parent = block.parentNode as HTMLElement | null;
         const parentTag = parent?.tagName?.toLowerCase();
+        const meta = parent ? this.getListMeta(parent) : undefined;
 
         elements.push(
           this.createParagraph(block, pieces, {
             bulleted: parentTag === 'ul',
             numbered: parentTag === 'ol',
             listLevel: this.getListLevel(block),
+            ...(meta ?? {}),
           }),
         );
       }
@@ -136,6 +139,7 @@ export class ElementsBuilder {
     tag: string,
     elements: UDFElement[],
   ): void {
+    const meta = this.getListMeta(block);
     const listItems = block.querySelectorAll('li');
     for (const li of listItems) {
       const liPieces = this.getPiecesForElement(li, pieces);
@@ -144,6 +148,7 @@ export class ElementsBuilder {
           bulleted: tag === 'ul',
           numbered: tag === 'ol',
           listLevel: this.getListLevel(block),
+          ...meta,
         }),
       );
     }
@@ -172,7 +177,15 @@ export class ElementsBuilder {
   private createParagraph(
     el: HTMLElement,
     pieces: TextPiece[],
-    options?: { bulleted?: boolean; numbered?: boolean; listLevel?: number },
+    options?: {
+      bulleted?: boolean;
+      numbered?: boolean;
+      listLevel?: number;
+      bulletType?: string;
+      numberType?: string;
+      listId?: number;
+      numberSetted?: number;
+    },
   ): UDFParagraph {
     const styles = this.computedStyles.get(el) || {};
     const alignment = this.getAlignment(styles['text-align']);
@@ -189,6 +202,7 @@ export class ElementsBuilder {
         return { startOffset: p.startOffset, length: 1, isTab: true };
       }
       const pieceStyles = this.computedStyles.get(p.element) || {};
+      const vertical = this.getVerticalAlign(p.element ?? el);
       return {
         startOffset: p.startOffset,
         length: p.length,
@@ -198,6 +212,8 @@ export class ElementsBuilder {
         italic: pieceStyles['font-style'] === 'italic',
         underline: pieceStyles['text-decoration']?.includes('underline'),
         strikethrough: pieceStyles['text-decoration']?.includes('line-through'),
+        subscript: vertical === 'sub' ? true : undefined,
+        superscript: vertical === 'super' ? true : undefined,
         foreground: this.getColorInt(pieceStyles['color']),
         background: this.getColorInt(pieceStyles['background-color']),
       };
@@ -214,6 +230,10 @@ export class ElementsBuilder {
       lineSpacing,
       bulleted: options?.bulleted,
       numbered: options?.numbered,
+      bulletType: options?.bulletType,
+      numberType: options?.numberType,
+      listId: options?.listId,
+      numberSetted: options?.numberSetted,
       listLevel: options?.listLevel,
       tabStops: this.getTabStops(styles['tab-stops']),
       contents,
@@ -456,6 +476,87 @@ export class ElementsBuilder {
     const match = value.match(/^(\d+(?:\.\d+)?)$/);
     if (match) return parseFloat(match[1]);
     return 1.0;
+  }
+
+  /** `<sub>` / `<sup>` (veya CSS vertical-align) tespiti. */
+  private getVerticalAlign(el: HTMLElement): 'sub' | 'super' | null {
+    let current: HTMLElement | null = el;
+    for (let depth = 0; current && depth < 6; depth += 1) {
+      const tag = current.tagName?.toLowerCase();
+      if (tag === 'sub') return 'sub';
+      if (tag === 'sup') return 'super';
+      const styles = this.computedStyles.get(current) || {};
+      const vertical = styles['vertical-align'];
+      if (vertical === 'sub') return 'sub';
+      if (vertical === 'super') return 'super';
+      current = current.parentNode;
+    }
+    return null;
+  }
+
+  /** Liste kabının UDF tür/kimlik bilgisi. */
+  private getListMeta(list: HTMLElement): {
+    bulletType?: string;
+    numberType?: string;
+    listId: number;
+    numberSetted?: number;
+  } {
+    const tag = list.tagName?.toLowerCase();
+    const styles = this.computedStyles.get(list) || {};
+    const declared =
+      list.getAttribute('data-bullet-type') ?? list.getAttribute('data-number-type') ?? '';
+    const bulletType =
+      tag === 'ul' ? declared || this.bulletTypeFor(styles['list-style-type']) : undefined;
+    const numberType =
+      tag === 'ol' ? declared || this.numberTypeFor(styles['list-style-type']) : undefined;
+    const explicitId = Number(list.getAttribute('data-list-id'));
+    const listId = Number.isFinite(explicitId) && explicitId > 0 ? explicitId : this.nextListId();
+    const start = Number(list.getAttribute('start'));
+    const numberSetted =
+      tag === 'ol' && Number.isFinite(start) && start > 1 ? start - 1 : undefined;
+    return { bulletType, numberType, listId, numberSetted };
+  }
+
+  private nextListId(): number {
+    this.listIdCounter += 1;
+    return this.listIdCounter;
+  }
+
+  private bulletTypeFor(value?: string): string | undefined {
+    switch (value) {
+      case 'square':
+        return 'BULLET_TYPE_SQUARE';
+      case 'circle':
+      case 'disc':
+        return 'BULLET_TYPE_CIRCLE';
+      case 'diamond':
+        return 'BULLET_TYPE_DIAMOND';
+      case 'arrow':
+        return 'BULLET_TYPE_ARROW';
+      case 'triangle':
+        return 'BULLET_TYPE_TRIANGLE_RIGHT';
+      case 'none':
+        return undefined;
+      default:
+        return value ? 'BULLET_TYPE_CIRCLE' : undefined;
+    }
+  }
+
+  private numberTypeFor(value?: string): string | undefined {
+    switch (value) {
+      case 'upper-roman':
+        return 'NUMBER_TYPE_ROMAN_BIG_DOT';
+      case 'lower-roman':
+        return 'NUMBER_TYPE_ROMAN_SMALL_DOT';
+      case 'upper-alpha':
+        return 'NUMBER_TYPE_LATIN_BIG_DOT';
+      case 'lower-alpha':
+        return 'NUMBER_TYPE_LATIN_SMALL_DOT';
+      case 'decimal':
+        return 'NUMBER_TYPE_NUMBER_DOT';
+      default:
+        return value ? 'NUMBER_TYPE_NUMBER_DOT' : undefined;
+    }
   }
 
   /**

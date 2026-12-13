@@ -7,6 +7,8 @@ export interface UDFStyle {
   italic?: boolean;
   underline?: boolean;
   strikethrough?: boolean;
+  subscript?: boolean;
+  superscript?: boolean;
   foreground?: number; // UDF integer color
   background?: number;
   parent?: string;

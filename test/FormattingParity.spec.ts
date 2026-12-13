@@ -1,0 +1,137 @@
+import JSZip from 'jszip';
+import { UDFConverter } from '../src/core/UDFConverter';
+import { parseUdf, renderUdfHtml } from '../src/parsers/UDFParser';
+import { IFile, IFileSystem } from '../src/interfaces/IFileSystem';
+
+function base64(bytes: Uint8Array): string {
+  return Buffer.from(bytes).toString('base64');
+}
+
+class MemoryFile implements IFile {
+  uri: string;
+  name: string;
+  exists = false;
+  size = 0;
+  private content: Uint8Array = new Uint8Array(0);
+
+  constructor(path: string) {
+    this.uri = path;
+    this.name = path.split('/').pop() || path;
+  }
+
+  async write(content: Uint8Array | string): Promise<void> {
+    this.content =
+      typeof content === 'string' ? new TextEncoder().encode(content) : content;
+    this.size = this.content.length;
+    this.exists = true;
+  }
+
+  async bytes(): Promise<Uint8Array> {
+    return this.content;
+  }
+
+  async toBase64(): Promise<string> {
+    return base64(this.content);
+  }
+
+  async info() {
+    return {
+      uri: this.uri,
+      size: this.size,
+      exists: this.exists,
+      modificationTime: Date.now(),
+    };
+  }
+}
+
+class MemoryFileSystem implements IFileSystem {
+  private files = new Map<string, MemoryFile>();
+
+  getFile(path: string): IFile {
+    if (!this.files.has(path)) this.files.set(path, new MemoryFile(path));
+    return this.files.get(path)!;
+  }
+
+  getDocumentDirectory(): string {
+    return '/documents';
+  }
+
+  getCacheDirectory(): string {
+    return '/cache';
+  }
+
+  join(...paths: string[]): string {
+    return paths.join('/');
+  }
+}
+
+async function convert(html: string) {
+  const fs = new MemoryFileSystem();
+  const converter = new UDFConverter(fs);
+  const file = await converter.convert(html, '/output/test.udf');
+  const zip = await JSZip.loadAsync(await file.bytes());
+  const xml = await zip.file('content.xml')!.async('string');
+  return { xml, bytes: await file.bytes() };
+}
+
+describe('UDF biçim paritesi', () => {
+  it('alt/üst simgeyi XML’e ve geri HTML’e taşır', async () => {
+    const { xml, bytes } = await convert('<p>H<sub>2</sub>O m<sup>2</sup></p>');
+    expect(xml).toMatch(/subscript="true"/);
+    expect(xml).toMatch(/superscript="true"/);
+
+    const doc = await parseUdf(bytes);
+    const paragraph = doc.elements.find((element) => element.type === 'paragraph');
+    if (!paragraph || paragraph.type !== 'paragraph') throw new Error('paragraph yok');
+    const flags = paragraph.contents.map((content) => ({
+      text: doc.content.slice(content.startOffset, content.startOffset + content.length),
+      sub: content.subscript,
+      sup: content.superscript,
+    }));
+    expect(flags).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ text: '2', sub: true }),
+        expect.objectContaining({ text: '2', sup: true }),
+      ]),
+    );
+
+    const html = renderUdfHtml(doc);
+    expect(html).toContain('<sub>');
+    expect(html).toContain('<sup>');
+  });
+
+  it('satır aralığını UDF ek aralığı olarak yazar (2.0 → 1, 1.5 → 0.5)', async () => {
+    const twice = await convert('<p style="line-height: 2.0">Çift</p>');
+    expect(twice.xml).toMatch(/LineSpacing="1"/);
+    const parsedTwice = await parseUdf(twice.bytes);
+    const p1 = parsedTwice.elements.find((element) => element.type === 'paragraph');
+    if (!p1 || p1.type !== 'paragraph') throw new Error('paragraph yok');
+    expect(p1.lineSpacing).toBe(2);
+
+    const oneAndHalf = await convert('<p style="line-height: 1.5">BirBuçuk</p>');
+    expect(oneAndHalf.xml).toMatch(/LineSpacing="0.5"/);
+  });
+
+  it('tek satır aralığında LineSpacing yazmaz', async () => {
+    const { xml } = await convert('<p style="line-height: 1.0">Tek</p>');
+    expect(xml).not.toMatch(/LineSpacing=/);
+  });
+
+  it('madde işareti türünü ve liste kimliğini yazar', async () => {
+    const { xml } = await convert(
+      '<ul style="list-style-type: square"><li>a</li><li>b</li></ul>',
+    );
+    expect(xml).toMatch(/Bulleted="true"/);
+    expect(xml).toMatch(/BulletType="BULLET_TYPE_SQUARE"/);
+    expect(xml).toMatch(/ListId="\d+"/);
+  });
+
+  it('numaralandırma biçimi ve başlangıç değerini yazar', async () => {
+    const { xml } = await convert(
+      '<ol start="7" style="list-style-type: upper-roman"><li>a</li></ol>',
+    );
+    expect(xml).toMatch(/Numbered="true"/);
+    expect(xml).toMatch(/NumberType="NUMBER_TYPE_ROMAN_BIG_DOT"/);
+    expect(xml).toMatch(/NumberSetted="6"/);
+  });
+});

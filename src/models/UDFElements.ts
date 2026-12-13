@@ -14,6 +14,14 @@ export interface UDFParagraph {
   bulleted?: boolean;
   numbered?: boolean;
   listLevel?: number;
+  /** Madde işareti türü (UDF `BulletType`, ör. BULLET_TYPE_DIAMOND). */
+  bulletType?: string;
+  /** Numara biçimi (UDF `NumberType`, ör. NUMBER_TYPE_ROMAN_BIG_DOT). */
+  numberType?: string;
+  /** Aynı listenin üyeleri aynı kimliği taşır (UDF `ListId`). */
+  listId?: number;
+  /** `7)` için 6: sıfır tabanlı başlangıç (UDF `NumberSetted`). */
+  numberSetted?: number;
   /** UDF `TabSet` değeri (örn. "36.0:0:0,105.0:0:0"). */
   tabStops?: string;
   /** `<styles>` içindeki paragraf stili (dış UDF'lerde bulunur). */
@@ -33,6 +41,10 @@ export interface UDFContentReference {
   italic?: boolean;
   underline?: boolean;
   strikethrough?: boolean;
+  /** UYAP alt simge (`subscript="true"`). */
+  subscript?: boolean;
+  /** UYAP üst simge (`superscript="true"`). */
+  superscript?: boolean;
   foreground?: number;
   background?: number;
   /** `<styles>` içindeki metin stili (dış UDF'lerde bulunur). */

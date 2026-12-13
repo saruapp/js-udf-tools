@@ -206,6 +206,20 @@ const paper = renderUdfHtml(doc, { layout: 'paper' }); // ekran için A4 kâğı
   kapsayıcıda (telefon tarayıcısı veya RN WebView) `zoom` ile orantılı küçülür; **betik
   gerektirmez**, `sandbox` iframe'de güvenle kullanılır.
 
+Sayfa ayrımı (`paginate`, 0.3.1):
+- `paper` düzeninde **varsayılan açık**: gövde, tahmini yükseklik modeline göre birden
+  çok `.udf-page` bloğuna bölünür (her sayfada üstbilgi/altbilgi tekrarı, yazdırmada
+  `break-after: page`). Açık `<page-break>` elemanı her zaman kesme noktasıdır.
+- `flow` düzeninde **varsayılan kapalı**: PDF/DOCX sayfalamasını Chromium/Word yapar;
+  tahmini kesme eklemek çift sayfalama üretirdi. `paginate: true` ile akış düzeninde de
+  tahmini kesme noktaları eklenir.
+
+```typescript
+renderUdfHtml(doc);                                  // akış (değişmez)
+renderUdfHtml(doc, { layout: 'paper' });             // çok sayfalı A4
+renderUdfHtml(doc, { layout: 'paper', paginate: false }); // tek uzun sayfa (geri uyum)
+```
+
 - `parseUdf` bilinmeyen UDF elemanlarını sessizce atlar (fail-soft); UDF olmayan
   girdide Türkçe mesajla hata fırlatır.
 - `renderUdfHtml` çıktısı iframe (`sandbox`) veya headless tarayıcıda güvenle
@@ -347,6 +361,8 @@ mesajla reddedilir.
 | Parametre | Tip | Açıklama |
 |-----------|-----|----------|
 | `doc` | `ParsedUdfDocument` | `parseUdf` çıktısı |
+| `options.layout` | `'flow' \| 'paper'` | `flow` (varsayılan) akış/PDF; `paper` ekran A4 |
+| `options.paginate` | `boolean` | `paper` varsayılanı `true` (çok sayfalı A4); `flow` varsayılanı `false` |
 
 **Dönüş:** `string` — `<!doctype html>` ile başlayan tam HTML dokümanı
 
@@ -359,6 +375,10 @@ Ayrıntılı sürüm kaydı: [CHANGELOG.md](./CHANGELOG.md)
 ### Sıradaki sürüm
 
 **Eklenenler**
+- **Sayfa ayrımı (0.3.1):** `renderUdfHtml` `paper` düzeninde gövdeyi tahmini A4
+  yüksekliğine göre çok sayfalı `.udf-page` bloklarına böler; açık `<page-break>`
+  önceliklidir, tablo satırı bölünmez. `flow` varsayılanı değişmez (PDF/DOCX'i
+  Chromium/Word sayfalar); `paginate` ile denetlenir.
 - **UDF → HTML aracı:** `parseUdf()` UDF arşivini modele çözer, `renderUdfHtml()`
   self-contained HTML üretir (portal görüntüleyici + UDF → PDF).
 - Dış UDF dosyalarındaki `<styles>` referansları (`paragraph.style`,
