@@ -1,5 +1,10 @@
 # Değişiklik Kaydı
 
+## [0.3.1] — 2026-12-13
+
+### Değişenler
+- renderUdfHtml sayfa ayrımı (paper çok sayfalı A4); sub/sup, LineSpacing, liste türleri ve tab-stop paritesi
+
 ## [0.3.0] — 2026-11-25
 
 ### Değişenler
@@ -46,3 +51,4 @@
 [0.2.0]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.2.0
 [0.2.1]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.2.1
 [0.3.0]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.3.0
+[0.3.1]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.3.1
