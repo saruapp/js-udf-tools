@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { injectTabStopScript, parseTabStops } from './tab-stops';
 import { create } from 'xmlbuilder2';
 import { UDFDocument } from '../models/UDFDocument';
 import {
@@ -477,8 +478,12 @@ function renderParagraph(
   const image = paragraph.image ? renderImage(paragraph.image) : '';
   const content = renderParagraphContent(doc, styles, paragraph);
   const css = paragraphCss(paragraph);
+  const stops = parseTabStops(paragraph.tabStops);
+  const stopsAttr = stops.length > 0 ? ` data-tab-stops="${stops.join(',')}"` : '';
   const inner = `${image}${content}` || '&nbsp;';
-  return css ? `<${tag} style="${css}">${inner}</${tag}>` : `<${tag}>${inner}</${tag}>`;
+  return css
+    ? `<${tag} style="${css}"${stopsAttr}>${inner}</${tag}>`
+    : `<${tag}${stopsAttr}>${inner}</${tag}>`;
 }
 
 function renderCell(doc: ParsedUdfDocument, styles: Map<string, UDFStyle>, cell: UDFCell): string {
@@ -582,6 +587,12 @@ export interface RenderUdfHtmlOptions {
    *   altbilgi bir kez sonda).
    */
   paginate?: boolean;
+  /**
+   * Yerleşik tab-durak betiğini göm (UDF `TabSet` → mutlak duraklar).
+   * `false` (varsayılan): HTML olduğu gibi döner; PDF/görüntüleyici akışları
+   * `true` verir. `TabSet` olmayan paragraflar etkilenmez.
+   */
+  expandTabs?: boolean;
 }
 
 /**
@@ -601,7 +612,16 @@ export interface RenderUdfHtmlOptions {
  * yüksekliğine göre birden çok `.udf-page` bloğuna bölünür; `flow` varsayılanı
  * `false` → kesme yalnız açık `<page-break>` elemanlarından gelir.
  */
+/**
+ * Parsed UDF → HTML. `expandTabs` verilirse tab-durak betiği gömülür
+ * (UDF `TabSet` mutlak duraklarını tarayıcıda uygular).
+ */
 export function renderUdfHtml(doc: ParsedUdfDocument, options: RenderUdfHtmlOptions = {}): string {
+  const html = renderUdfHtmlBase(doc, options);
+  return options.expandTabs ? injectTabStopScript(html) : html;
+}
+
+function renderUdfHtmlBase(doc: ParsedUdfDocument, options: RenderUdfHtmlOptions = {}): string {
   const styles = styleMap(doc.styles);
   const headers = doc.elements
     .filter((element): element is UDFHeader => element.type === 'header')
@@ -633,7 +653,7 @@ export function renderUdfHtml(doc: ParsedUdfDocument, options: RenderUdfHtmlOpti
 ${renderPageCss(doc.properties)}
 *{box-sizing:border-box}
 html{background:#e9edf2}
-body{margin:0;font-family:'Times New Roman',serif;font-size:12pt;line-height:1.15;color:#000}
+body{margin:0;font-family:'Times New Roman','Liberation Serif',Tinos,serif;font-size:12pt;line-height:1.15;color:#000}
 p{margin:0;white-space:pre-wrap}
 header,footer{display:block;margin:0 0 6pt}
 table{border-collapse:collapse;width:100%}
@@ -666,7 +686,7 @@ img{max-width:100%}
 <style>
 ${renderPageCss(doc.properties)}
 *{box-sizing:border-box}
-body{margin:0;font-family:'Times New Roman',serif;font-size:12pt;line-height:1.15;color:#000}
+body{margin:0;font-family:'Times New Roman','Liberation Serif',Tinos,serif;font-size:12pt;line-height:1.15;color:#000}
 p{margin:0;white-space:pre-wrap}
 header,footer{display:block;margin:0 0 6pt}
 table{border-collapse:collapse;width:100%}
@@ -689,7 +709,7 @@ ${headers}${joined}${footers}
 <style>
 ${renderPageCss(doc.properties)}
 *{box-sizing:border-box}
-body{margin:0;font-family:'Times New Roman',serif;font-size:12pt;line-height:1.15;color:#000}
+body{margin:0;font-family:'Times New Roman','Liberation Serif',Tinos,serif;font-size:12pt;line-height:1.15;color:#000}
 p{margin:0;white-space:pre-wrap}
 header,footer{display:block;margin:0 0 6pt}
 table{border-collapse:collapse;width:100%}

@@ -114,7 +114,8 @@ export class ContentBuilder {
           }
         } else if (node.nodeType === NodeType.TEXT_NODE) {
           const text = node.textContent || '';
-          if (text.trim().length > 0) {
+          // Yalnız sekme içeren metin düğümü de UDF `<tab/>` üretir.
+          if (text.trim().length > 0 || text.indexOf('	') !== -1) {
             if (!currentBlock) {
               currentBlock = node.parentNode;
               if (!blockTextPieces.has(currentBlock)) {

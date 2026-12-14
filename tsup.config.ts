@@ -1,7 +1,13 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: ["src/index.ts", "src/interfaces/index.ts", "src/adapters/rn/index.ts"],
+  entry: [
+    "src/index.ts",
+    "src/interfaces/index.ts",
+    "src/adapters/rn/index.ts",
+    "src/browser.ts",
+    "src/docx.ts",
+  ],
   format: ["cjs", "esm"],
   dts: true,
   splitting: false,

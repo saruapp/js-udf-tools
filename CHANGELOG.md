@@ -1,3 +1,33 @@
+## 0.5.0 (2026-12-14)
+
+- **Dönüşüm katmanı kütüphaneye taşındı** (uygulamalardaki kopyalar kaldırıldı):
+  `formats/docx-tab-stops` (DOCX `w:tabs`), `formats/docx` (`renderHtmlToDocx`),
+  `formats/html` (`udfToHtml`, `htmlToUdfBytes`), `formats/margins`
+  (`CmMargins`, `CM_TO_PT`, `cmToTwip`, `udfMarginsCm`), `utils/wrap-a4`
+  (`a4BaseCss`, `wrapA4Html`).
+- Yeni alt giriş: **`js-udf-tools/docx`** (HTML → DOCX). `@turbodocx/html-to-docx`
+  **isteğe bağlı peer** bağımlılıktır; yalnız bu giriş yükler, kurulu değilse
+  `DocxUnavailableError`.
+- Marj sözleşmesi tek: kütüphane girişlerinde **cm**; pt/twip dönüşümü içeride.
+- Kök/`browser` girişleri ağır bağımlılık (turbodocx, puppeteer, pdfjs, fs)
+  içermez; PDF üretimi server-only olarak uygulamada kalır.
+
+## 0.4.0 (2026-12-13)
+
+- Tarayıcı adapter'ı: `BrowserFileSystem` (bellek içi `IFileSystem`),
+  `convertHtmlToUdfBytes` / `convertHtmlToUdfBlob`.
+- Yeni tarayıcı-güvenli giriş: `js-udf-tools/browser` (Node `fs` içermez).
+- Node/RN adaptörleri ve kök giriş geriye dönük uyumlu.
+- UDF `TabSet` (mutlak tab durakları) HTML'e `data-tab-stops` olarak taşınır;
+  `expandTabs`/`expandUdfTabStops` ile sekme genişlikleri ölçülerek hizalanır
+  (editör, görüntüleyici, PDF).
+- Yalnız sekme içeren metin düğümleri de `<tab/>` üretir (editör `UdfTab`).
+- Font yedek zinciri (`Liberation Serif`, `Tinos`) ve son durağı taşan sekme için
+  tek boşluk güvenlik ağı (PDF'te kolon kayması giderildi).
+- `parseTabStopsFull` / `tabSetToWordTabStops`: UDF `TabSet` → OOXML `w:tab`
+  eşlemesi (`pos` pt → twip = ×20, `align`/`leader` kodları). Yalnız eşleme;
+  DOCX zip yaması uygulama katmanındadır (DOCX'te `:` kolonları hizalanır).
+
 # Değişiklik Kaydı
 
 ## [0.3.2] — 2026-12-13

@@ -232,6 +232,47 @@ renderUdfHtml(doc, { layout: 'paper', paginate: false }); // tek uzun sayfa (ger
 - `renderUdfHtml` çıktısı iframe (`sandbox`) veya headless tarayıcıda güvenle
   kullanılabilir; yazdırma için `@page` kuralları sayfa ayarlarından üretilir.
 
+### HTML → DOCX (`js-udf-tools/docx`)
+
+DOCX üretimi ayrı bir giriş noktasındadır; `@turbodocx/html-to-docx`
+**isteğe bağlı peer bağımlılıktır** (yalnız DOCX üretenler kurar).
+
+```bash
+pnpm add js-udf-tools @turbodocx/html-to-docx
+```
+
+```typescript
+import { renderHtmlToDocx } from 'js-udf-tools/docx';
+
+const bytes = await renderHtmlToDocx(html, {
+  margins: { top: 2.5, right: 1.5, bottom: 2.5, left: 1.5 }, // cm
+  title: 'Son Tutanak',
+});
+```
+
+- A4 + `browserLayout`; `page-break-*`/`break-*` → OOXML sayfa sonu.
+- UDF `TabSet` durakları (`data-tab-stops` veya `tab-stops` stili) **korunur**:
+  OOXML `w:tabs` olarak yazılır (`:` kolonları hizalanır).
+- Paket kurulu değilse `DocxUnavailableError` fırlatır (sessiz çökme yok).
+- Kenar boşlukları kütüphane girişlerinde **cm**'dir; pt/twip dönüşümü içeridedir.
+
+### Yardımcılar (marj, A4 sarma, UDF↔HTML)
+
+```typescript
+import {
+  udfToHtml,
+  htmlToUdfBytes,
+  wrapA4Html,
+  udfMarginsCm,
+  cmToTwip,
+} from 'js-udf-tools/browser';
+
+const html = await udfToHtml(udfBytes);            // flow + expandTabs (varsayılan)
+const udf = await htmlToUdfBytes(html);            // UDF baytları (bellekte)
+const page = wrapA4Html(bodyHtml, { margins, css: '.title { font-weight: bold; }' });
+const margins = udfMarginsCm(doc.properties.pageFormat); // pt → cm (2 ondalık)
+```
+
 ### React Native / Expo
 
 ```bash

@@ -18,5 +18,30 @@
 
 export { UDFConverter } from './core/UDFConverter';
 export { parseUdf, renderUdfHtml, type ParsedUdfDocument } from './parsers/UDFParser';
+export {
+  parseTabStops,
+  parseTabStopsFull,
+  tabSetToWordTabStops,
+  TWIPS_PER_PT,
+  type UdfTabStop,
+  type WordTabStop,
+  UDF_TAB_STOP_SCRIPT,
+  injectTabStopScript,
+  expandUdfTabStops,
+} from './parsers/tab-stops';
 export { IFile, IFileSystem } from './interfaces/IFileSystem';
 export { NodeFileSystem } from './adapters/node/NodeFileSystem';
+export { applyTabStopMarkers, injectTabStopMarkers } from './formats/docx-tab-stops';
+export { htmlToUdfBytes, udfToHtml } from './formats/html';
+export {
+  CM_TO_PT,
+  PT_TO_TWIP,
+  DEFAULT_A4_MARGINS,
+  cmToPt,
+  cmToTwip,
+  marginsToPt,
+  marginsToTwip,
+  udfMarginsCm,
+  type CmMargins,
+} from './formats/margins';
+export { a4BaseCss, wrapA4Html, type WrapA4Options } from './utils/wrap-a4';
