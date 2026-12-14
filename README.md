@@ -256,6 +256,33 @@ const bytes = await renderHtmlToDocx(html, {
 - Paket kurulu değilse `DocxUnavailableError` fırlatır (sessiz çökme yok).
 - Kenar boşlukları kütüphane girişlerinde **cm**'dir; pt/twip dönüşümü içeridedir.
 
+### PDF → UDF (`js-udf-tools/pdf`) ve OCR (`js-udf-tools/ocr`)
+
+```bash
+pnpm add js-udf-tools pdfjs-dist
+pnpm add tesseract.js        # OCR isterseniz (isteğe bağlı)
+```
+
+```typescript
+import { pdfToUdf } from 'js-udf-tools/pdf';
+import { recognizeText } from 'js-udf-tools/ocr';
+
+// Metin + gömülü görseller → UDF (satır bazlı paragraf, sayfa sonları korunur)
+const udf = await pdfToUdf(pdfBytes, {
+  margins: { top: 2.5, right: 1.5, bottom: 2.5, left: 1.5 }, // cm
+});
+
+// Taranmış (metinsiz) sayfalar için OCR enjekte edin — verilmezse tesseract yüklenmez
+const scanned = await pdfToUdf(pdfBytes, {
+  ocr: (png) => recognizeText(png),          // varsayılan dil: tur (CDN)
+});
+```
+
+- Gömülü görselleri istemiyorsanız: `{ embedImages: false }`.
+- Sayfa sonu yazılmasın: `{ pageBreaks: false }`.
+- OCR verisi kendi sunucunuzda: `recognizeText(png, { langPath: '/tessdata' })`.
+- Hatalar: `PdfUnavailableError`, `PdfParseError`, `OcrUnavailableError`.
+
 ### Yardımcılar (marj, A4 sarma, UDF↔HTML)
 
 ```typescript

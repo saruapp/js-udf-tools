@@ -1,3 +1,16 @@
+## 0.6.0 (2026-12-14)
+
+- Yeni alt girişler: **`js-udf-tools/pdf`** (`pdfToUdf`) ve
+  **`js-udf-tools/ocr`** (`recognizeText`).
+- `pdfToUdf`: pdfjs ile metin (satır bazlı `<paragraph>`), gömülü görseller
+  (base64 `<image>`), sayfalar arası `<page-break>`, cm marj; metinsiz sayfalar
+  için enjekte edilebilir `ocr`.
+- `recognizeText`: tesseract.js sarmalayıcı; varsayılan CDN, `workerPath` /
+  `langPath` ile self-host.
+- Hatalar: `PdfUnavailableError`, `PdfParseError`, `OcrUnavailableError`.
+- `pdfjs-dist`, `tesseract.js`, `canvas` **isteğe bağlı peer**; kök/`browser`
+  girişlerinde yok.
+
 ## 0.5.0 (2026-12-14)
 
 - **Dönüşüm katmanı kütüphaneye taşındı** (uygulamalardaki kopyalar kaldırıldı):

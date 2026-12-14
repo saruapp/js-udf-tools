@@ -7,6 +7,8 @@ export default defineConfig({
     "src/adapters/rn/index.ts",
     "src/browser.ts",
     "src/docx.ts",
+    "src/pdf.ts",
+    "src/ocr.ts",
   ],
   format: ["cjs", "esm"],
   dts: true,

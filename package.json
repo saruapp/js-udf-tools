@@ -1,6 +1,6 @@
 {
   "name": "js-udf-tools",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "HTML to UYAP UDF (Ulusal Yarg\u0131 A\u011f\u0131 Projesi Dok\u00fcman Format\u0131) converter library for Node.js and React Native",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
@@ -30,6 +30,16 @@
       "types": "./dist/docx.d.ts",
       "import": "./dist/docx.mjs",
       "require": "./dist/docx.js"
+    },
+    "./pdf": {
+      "types": "./dist/pdf.d.ts",
+      "import": "./dist/pdf.mjs",
+      "require": "./dist/pdf.js"
+    },
+    "./ocr": {
+      "types": "./dist/ocr.d.ts",
+      "import": "./dist/ocr.mjs",
+      "require": "./dist/ocr.js"
     }
   },
   "files": [
@@ -50,7 +60,10 @@
   },
   "peerDependencies": {
     "expo-file-system": ">=19.0.0",
-    "@turbodocx/html-to-docx": ">=1.24.0"
+    "@turbodocx/html-to-docx": ">=1.24.0",
+    "pdfjs-dist": ">=3.11",
+    "tesseract.js": ">=5",
+    "canvas": ">=2"
   },
   "peerDependenciesMeta": {
     "expo-file-system": {
@@ -58,12 +71,23 @@
     },
     "@turbodocx/html-to-docx": {
       "optional": true
+    },
+    "pdfjs-dist": {
+      "optional": true
+    },
+    "tesseract.js": {
+      "optional": true
+    },
+    "canvas": {
+      "optional": true
     }
   },
   "devDependencies": {
     "@eslint/js": "^9.25.0",
     "@turbodocx/html-to-docx": "^1.24.0",
     "@types/jest": "^29.5.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^3.11.174",
     "@types/node": "^22.10.2",
     "eslint": "^9.25.0",
     "eslint-config-prettier": "^10.0.1",
