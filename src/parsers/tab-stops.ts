@@ -242,9 +242,7 @@ function expandUdfTabStopsImpl(root: any): void {
       tab.style.whiteSpace = 'pre';
     }
   }
-  const paragraphs = root.querySelectorAll(
-    '[data-tab-stops], [style*="tab-stops"]',
-  );
+  const paragraphs = root.querySelectorAll('[data-tab-stops], [style*="tab-stops"]');
   for (let i = 0; i < paragraphs.length; i += 1) apply(paragraphs[i]);
 }
 

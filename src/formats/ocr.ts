@@ -75,7 +75,8 @@ async function loadTesseract(): Promise<TesseractModule> {
     }
   }
   try {
-    return await import('tesseract.js');
+    const mod: unknown = await import('tesseract.js');
+    return mod as TesseractModule;
   } catch {
     throw new OcrUnavailableError();
   }

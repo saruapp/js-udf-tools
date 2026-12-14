@@ -239,7 +239,8 @@ async function loadPdfjs(): Promise<PdfJsModule> {
     }
   }
   try {
-    return (await import('pdfjs-dist')) as unknown as PdfJsModule;
+    const mod: unknown = await import('pdfjs-dist');
+    return mod as PdfJsModule;
   } catch {
     throw new PdfUnavailableError();
   }
