@@ -11,14 +11,27 @@
  * `TabSet` olmayan paragraflara **dokunulmaz**; `\t` olağan davranışını korur.
  */
 
-/** `"36.0:0:0,105.0:0:0"` → `[36, 105]` (pt). Geçersiz parçalar atlanır. */
-export function parseTabStops(value: string | null | undefined): number[] {
+/**
+ * Durak listesini sayıya çözer (pt).
+ *
+ * Toleranslıdır: virgül **veya** boşluk ayırıcı, `pt` soneki ve `TabSet`
+ * üçlüsü (`36.0:0:0`) kabul edilir. Geçersiz/≤0 değerler atlanır, sıralanır.
+ *
+ * @example
+ * parseTabStopList('70.87pt 212.6pt') // [70.87, 212.6]
+ */
+export function parseTabStopList(value: string | null | undefined): number[] {
   if (!value) return [];
-  return value
-    .split(',')
-    .map((entry) => Number.parseFloat(entry.split(':')[0] ?? ''))
+  return String(value)
+    .split(/[\s,]+/)
+    .map((token) => Number.parseFloat(token))
     .filter((pt) => Number.isFinite(pt) && pt > 0)
     .sort((a, b) => a - b);
+}
+
+/** `"36.0:0:0,105.0:0:0"` → `[36, 105]` (pt). Geçersiz parçalar atlanır. */
+export function parseTabStops(value: string | null | undefined): number[] {
+  return parseTabStopList(value);
 }
 
 /**
@@ -143,6 +156,33 @@ export const PT_TO_PX = 96 / 72;
  */
 function expandUdfTabStopsImpl(root: any): void {
   const PT = 96 / 72;
+
+  /**
+   * Durakları okur (pt): `data-tab-stops="70.87,212.6"` **veya**
+   * `style="tab-stops: 70.87pt 212.6pt"`. Her iki ayırıcı (`virgül/boşluk`) ve
+   * `pt` soneki kabul edilir; tüm duraklar kullanılır.
+   */
+  function readStops(paragraph: any): any[] {
+    const attribute = paragraph.getAttribute('data-tab-stops') || '';
+    const inline =
+      (paragraph.style && paragraph.style.getPropertyValue
+        ? paragraph.style.getPropertyValue('tab-stops')
+        : '') || '';
+    const raw = attribute || inline;
+    if (!raw) return [];
+    return String(raw)
+      .split(/[\s,]+/)
+      .map(function (value: any) {
+        return parseFloat(value);
+      })
+      .filter(function (value: any) {
+        return isFinite(value) && value > 0;
+      })
+      .sort(function (a: any, b: any) {
+        return a - b;
+      });
+  }
+
   function wrapRawTabs(paragraph: any): void {
     const doc = paragraph.ownerDocument;
     const walker = doc.createTreeWalker(paragraph, 4 /* SHOW_TEXT */);
@@ -171,17 +211,7 @@ function expandUdfTabStopsImpl(root: any): void {
     }
   }
   function apply(paragraph: any): void {
-    const stops = (paragraph.getAttribute('data-tab-stops') || '')
-      .split(',')
-      .map(function (value: any) {
-        return parseFloat(value);
-      })
-      .filter(function (value: any) {
-        return isFinite(value) && value > 0;
-      })
-      .sort(function (a: any, b: any) {
-        return a - b;
-      });
+    const stops = readStops(paragraph);
     if (stops.length === 0) return;
     wrapRawTabs(paragraph);
     const base = paragraph.getBoundingClientRect().left;
@@ -212,7 +242,9 @@ function expandUdfTabStopsImpl(root: any): void {
       tab.style.whiteSpace = 'pre';
     }
   }
-  const paragraphs = root.querySelectorAll('[data-tab-stops]');
+  const paragraphs = root.querySelectorAll(
+    '[data-tab-stops], [style*="tab-stops"]',
+  );
   for (let i = 0; i < paragraphs.length; i += 1) apply(paragraphs[i]);
 }
 

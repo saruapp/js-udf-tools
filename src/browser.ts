@@ -8,6 +8,7 @@ export { UDFConverter } from './core/UDFConverter';
 export { parseUdf, renderUdfHtml, type ParsedUdfDocument } from './parsers/UDFParser';
 export {
   parseTabStops,
+  parseTabStopList,
   parseTabStopsFull,
   tabSetToWordTabStops,
   TWIPS_PER_PT,

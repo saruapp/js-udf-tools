@@ -1,4 +1,9 @@
-import { parseTabStops, UDF_TAB_STOP_SCRIPT, injectTabStopScript } from '../src/parsers/tab-stops';
+import {
+  parseTabStops,
+  parseTabStopList,
+  UDF_TAB_STOP_SCRIPT,
+  injectTabStopScript,
+} from '../src/parsers/tab-stops';
 import { parseUdf, renderUdfHtml } from '../src/parsers/UDFParser';
 
 describe('parseTabStops', () => {
@@ -94,5 +99,19 @@ Sade metin
     const expanded = renderUdfHtml(doc, { layout: 'flow', expandTabs: true });
     expect(expanded).toContain('data-udf-tab-stop-script');
     expect(expanded).toContain(bridge.UDF_TAB_STOP_SCRIPT.slice(0, 40));
+  });
+});
+
+describe('tab durağı biçim toleransı', () => {
+  it('virgül, boşluk ve pt sonekini kabul eder', () => {
+    expect(parseTabStopList('36,105')).toEqual([36, 105]);
+    expect(parseTabStopList('70.87pt 212.6pt')).toEqual([70.87, 212.6]);
+    expect(parseTabStopList('36.0:0:0, 105.0:0:0')).toEqual([36, 105]);
+    expect(parseTabStopList('')).toEqual([]);
+  });
+
+  it('parseTabStops aynı toleransı kullanır (TabSet)', () => {
+    expect(parseTabStops('36.0:0:0,105.0:0:0')).toEqual([36, 105]);
+    expect(parseTabStops('70.87pt 212.6pt')).toEqual([70.87, 212.6]);
   });
 });
