@@ -11,6 +11,11 @@
 - `pdfjs-dist`, `tesseract.js`, `canvas` **isteğe bağlı peer**; kök/`browser`
   girişlerinde yok.
 
+## [0.7.0] — 2026-12-15
+
+### Değişenler
+- editör HTML boru hattı: sanitizeEditorHtml, editorA4Css, wrapEditorHtml (kök + ./browser)
+
 ## 0.5.0 (2026-12-14)
 
 - **Dönüşüm katmanı kütüphaneye taşındı** (uygulamalardaki kopyalar kaldırıldı):
@@ -101,3 +106,4 @@
 [0.3.0]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.3.0
 [0.3.1]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.3.1
 [0.3.2]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.3.2
+[0.7.0]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.7.0
