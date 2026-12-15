@@ -34,6 +34,7 @@ export { IFile, IFileSystem } from './interfaces/IFileSystem';
 export { NodeFileSystem } from './adapters/node/NodeFileSystem';
 export { applyTabStopMarkers, injectTabStopMarkers } from './formats/docx-tab-stops';
 export { htmlToUdfBytes, udfToHtml } from './formats/html';
+export { sanitizeEditorHtml, editorA4Css, wrapEditorHtml } from './formats/editor-html';
 export {
   CM_TO_PT,
   PT_TO_TWIP,

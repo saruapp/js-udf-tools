@@ -1,0 +1,140 @@
+import {
+  editorA4Css,
+  sanitizeEditorHtml,
+  wrapEditorHtml,
+} from '../src/formats/editor-html';
+import * as browserEntry from '../src/browser';
+import * as rootEntry from '../src/index';
+
+/**
+ * Editör HTML boru hattı sözleşmesi (docs/Docs.md Rev 2026-12-15 (37)).
+ *
+ * - `sanitizeEditorHtml`: script/style/iframe/object/embed/link/meta, `on*`,
+ *   uzak `src`/`href` (`#`), `javascript:` temizlenir; `data:` görselleri kalır.
+ * - `wrapEditorHtml`: A4 + Times taban (kütüphane) + editör iş-belgesi CSS'i.
+ * - Girişler: kök + `./browser` (client-only).
+ */
+describe('sanitizeEditorHtml', () => {
+  it('betik, iframe ve olay işleyicilerini kaldırır', () => {
+    const html =
+      '<p onclick="alert(1)">Merhaba</p><script>alert(1)</script>' +
+      '<iframe src="http://evil"></iframe>';
+    const cleaned = sanitizeEditorHtml(html);
+    expect(cleaned).toContain('Merhaba');
+    expect(cleaned).not.toContain('script');
+    expect(cleaned).not.toContain('iframe');
+    expect(cleaned).not.toContain('onclick');
+  });
+
+  it('style bloğunu, link ve meta etiketlerini temizler', () => {
+    const cleaned = sanitizeEditorHtml(
+      '<style>body{color:red}</style><link rel="x" href="/a.css">' +
+        '<meta http-equiv="refresh" content="0"><p>Metin</p>',
+    );
+    expect(cleaned).toBe('<p>Metin</p>');
+  });
+
+  it('object ve embed içeriğini kaldırır', () => {
+    const cleaned = sanitizeEditorHtml(
+      '<object data="x.swf"><p>gizli</p></object><embed src="y.swf"><p>Metin</p>',
+    );
+    expect(cleaned).toBe('<p>Metin</p>');
+  });
+
+  it('tek tırnaklı ve tırnaksız olay işleyicilerini kaldırır', () => {
+    expect(sanitizeEditorHtml("<p onclick='alert(1)'>x</p>")).toBe('<p>x</p>');
+    expect(sanitizeEditorHtml('<p onmouseover=alert(1)>x</p>')).toBe(
+      '<p>x</p>',
+    );
+  });
+
+  it('uzak kaynakları (#) ile değiştirir, data: görselleri korur', () => {
+    const cleaned = sanitizeEditorHtml(
+      '<img src="http://evil/x.png" /><img src="data:image/png;base64,AAA" />' +
+        '<a href="javascript:alert(1)">x</a>',
+    );
+    expect(cleaned).toContain('src="#"');
+    expect(cleaned).toContain('data:image/png;base64,AAA');
+    expect(cleaned).not.toContain('javascript:');
+  });
+
+  it('tek tırnaklı uzak kaynağı ve # bağlantısını doğru ele alır', () => {
+    const cleaned = sanitizeEditorHtml(
+      "<img src='http://evil/x.png'><a href='#bolum'>git</a>",
+    );
+    expect(cleaned).toContain('src="#"');
+    expect(cleaned).toContain("href='#bolum'");
+  });
+
+  it('sonraki etiketleri yutmadan yalnız hedef etiketi kaldırır', () => {
+    expect(sanitizeEditorHtml('<link rel="stylesheet"><p>Sonraki</p>')).toBe(
+      '<p>Sonraki</p>',
+    );
+  });
+});
+
+describe('editorA4Css', () => {
+  it('iş-belgesi sınıflarını ve sayfa modelini taşır', () => {
+    const css = editorA4Css({ top: 3, bottom: 1, left: 1.5, right: 2 });
+    expect(css).toContain('min-height: calc(29.7cm - 4cm)');
+    expect(css).toContain('.title { margin-bottom: 18pt;');
+    expect(css).toContain('.kvkk { font-size: 9pt; text-align: justify; }');
+    expect(css).not.toContain('@page');
+  });
+});
+
+describe('wrapEditorHtml', () => {
+  it('A4 + Times New Roman tam dokümanı üretir (taban CSS kütüphaneden)', () => {
+    const html = wrapEditorHtml('<p>Metin</p>');
+    // Kabuk
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html).toContain('<html lang="tr">');
+    expect(html).toContain('<meta charset="utf-8" />');
+    expect(html).toContain('<body><p>Metin</p></body>');
+    expect(html.endsWith('</html>')).toBe(true);
+    // Taban CSS (a4BaseCss)
+    expect(html).toContain('@page { size: A4; margin: 2.5cm 1.5cm 2.5cm 1.5cm; }');
+    expect(html).toContain(
+      'body { font-family: "Times New Roman", "Liberation Serif", Tinos, serif;',
+    );
+    expect(html).toContain('p { margin: 0 0 6pt; line-height: 1.5; }');
+    expect(html).toContain('td, th { border: 1px solid #000; padding: 4pt;');
+    // Editöre özel CSS korunur
+    expect(html).toContain('min-height: calc(29.7cm - 5cm)');
+    expect(html).toContain('.kvkk { font-size: 9pt; text-align: justify; }');
+    expect(html).toContain('.blank-line { height: 12pt; margin: 0; }');
+    // Taban CSS editör CSS'inden önce gelir (kütüphane + ek CSS sırası)
+    expect(html.indexOf('p { margin: 0 0 6pt')).toBeLessThan(
+      html.indexOf('section[data-page]'),
+    );
+  });
+
+  it('verilen kenar boşluklarını @page kuralına yazar', () => {
+    const wrapped = wrapEditorHtml('<p>x</p>', {
+      top: 3,
+      bottom: 1,
+      left: 1.5,
+      right: 2,
+    });
+    expect(wrapped).toContain('margin: 3cm 2cm 1cm 1.5cm;');
+  });
+
+  it('tam dokümanı yeniden sarmaz (öznitelikli <html> dahil)', () => {
+    const full = '<html lang="tr"><body>x</body></html>';
+    expect(wrapEditorHtml(full)).toBe(full);
+  });
+
+  it('html benzeri metni doküman saymaz', () => {
+    expect(wrapEditorHtml('<htmlx>y')).toContain('<!doctype html>');
+  });
+});
+
+describe('girişler', () => {
+  it('kök ve tarayıcı girişleri üç yardımcıyı da dışa verir', () => {
+    for (const entry of [rootEntry, browserEntry]) {
+      expect(typeof entry.sanitizeEditorHtml).toBe('function');
+      expect(typeof entry.editorA4Css).toBe('function');
+      expect(typeof entry.wrapEditorHtml).toBe('function');
+    }
+  });
+});
