@@ -290,6 +290,8 @@ import {
   udfToHtml,
   htmlToUdfBytes,
   wrapA4Html,
+  wrapEditorHtml,
+  DOCUMENT_SPACING,
   udfMarginsCm,
   cmToTwip,
 } from 'js-udf-tools/browser';
@@ -297,8 +299,22 @@ import {
 const html = await udfToHtml(udfBytes);            // flow + expandTabs (varsayılan)
 const udf = await htmlToUdfBytes(html);            // UDF baytları (bellekte)
 const page = wrapA4Html(bodyHtml, { margins, css: '.title { font-weight: bold; }' });
+// Aralık seçenekleri (0.8.0): lineHeight (varsayılan 1.5), paragraphSpacingPt (varsayılan 6)
+const single = wrapA4Html(bodyHtml, { margins, ...DOCUMENT_SPACING }); // 1.0 / 6pt
+const editor = wrapEditorHtml(bodyHtml, margins, DOCUMENT_SPACING);    // editör A4 CSS'i
 const margins = udfMarginsCm(doc.properties.pageFormat); // pt → cm (2 ondalık)
 ```
+
+| Seçenek | Tip | Varsayılan | Açıklama |
+|---------|-----|-----------|----------|
+| `lineHeight` | `number` | `1.5` | `p` kuralındaki `line-height` çarpanı |
+| `paragraphSpacingPt` | `number` | `6` | `p` alt boşluğu (`pt`) |
+
+`DOCUMENT_SPACING` = `{ lineHeight: 1, paragraphSpacingPt: 6 }` tek satırlık
+belgeler için hazır değerdir; kütüphane varsayılanlarını değiştirmez. Aynı
+seçenekler `a4BaseCss(margins, options)` ve `wrapEditorHtml(html, margins, options)`
+çağrılarına da verilebilir. `renderUdfHtml` varsayılan satır aralığı 0.8.0'dan
+itibaren `1` (tek satır) değeridir.
 
 ### React Native / Expo
 

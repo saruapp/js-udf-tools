@@ -433,7 +433,7 @@ describe('renderUdfHtml — self-contained metrikler (Rev 2026-12-13 (2))', () =
     const html = renderUdfHtml(doc({}));
 
     // `<style>` varsayılanlarıyla aynı değerler artık inline taşınır.
-    expect(html).toContain('line-height:1.15');
+    expect(html).toContain('line-height:1');
     expect(html).toContain('margin-top:0pt');
     expect(html).toContain('margin-bottom:0pt');
   });
@@ -451,7 +451,7 @@ describe('renderUdfHtml — self-contained metrikler (Rev 2026-12-13 (2))', () =
   it('paper düzeninde de aynı metrikleri taşır', () => {
     const html = renderUdfHtml(doc({}), { layout: 'paper' });
 
-    expect(html).toContain('line-height:1.15');
+    expect(html).toContain('line-height:1');
     expect(html).toContain('margin-top:0pt');
   });
 });

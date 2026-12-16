@@ -1,3 +1,15 @@
+## 0.8.0 (2026-12-16)
+
+- **A4 aralık seçenekleri:** `a4BaseCss(margins, options?)`, `wrapA4Html` ve
+  `wrapEditorHtml(html, margins, options?)` artık `lineHeight` (varsayılan 1.5)
+  ve `paragraphSpacingPt` (varsayılan 6) kabul eder. Varsayılanlar değişmedi
+  (geriye uyumlu).
+- **`DOCUMENT_SPACING`:** `{ lineHeight: 1, paragraphSpacingPt: 6 }` hazır
+  değeri kök ve `./browser` girişlerinden dışa açıldı; `DocumentSpacingOptions`
+  tipi de ihraç edildi.
+- **`renderUdfHtml` varsayılan satır aralığı 1.0** (önce 1.15): `LineSpacing`
+  niteliği olmayan UDF paragrafları tek satır (1.0) olarak render edilir.
+
 ## 0.6.0 (2026-12-14)
 
 - Yeni alt girişler: **`js-udf-tools/pdf`** (`pdfToUdf`) ve

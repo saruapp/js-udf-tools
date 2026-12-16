@@ -105,8 +105,8 @@ describe('measureElement', () => {
       454,
     );
 
-    // 1 satır × (12 × 1.15) + 6 + 6
-    expect(Math.round(height)).toBe(26);
+    // 1 satır × (12 × 1.0) + 6 + 6
+    expect(Math.round(height)).toBe(24);
   });
 
   it('uzun metni birden çok satır sayar', () => {
@@ -128,8 +128,8 @@ describe('measureElement', () => {
   it('tablo yüksekliğini satırların toplamı olarak ölçer', () => {
     const height = measureElement(doc([]), tableWithRows(3), 454);
 
-    // her satır: 1 satır metin (13.8) + dolgu (4)
-    expect(Math.round(height)).toBe(53);
+    // her satır: 1 satır metin (12 × 1.0) + dolgu (4)
+    expect(Math.round(height)).toBe(48);
   });
 
   it('paragraf içindeki görseli px → pt çevirerek ekler', () => {
@@ -144,7 +144,8 @@ describe('measureElement', () => {
       454,
     );
 
-    expect(Math.round(height)).toBe(89);
+    // 1 satır (12) + görsel 100px × 0.75 = 75 → 87
+    expect(Math.round(height)).toBe(87);
   });
 });
 
@@ -157,7 +158,7 @@ describe('paginateDocument', () => {
   });
 
   it('taşan içeriği birden çok sayfaya böler; hiçbir sayfa sınırı aşılmaz', () => {
-    const pages = paginateDocument(doc(shortParagraphs(60)));
+    const pages = paginateDocument(doc(shortParagraphs(80)));
     const { contentHeight } = pageMetrics({ pageFormat: { ...A4 } });
 
     expect(pages.length).toBeGreaterThan(1);
@@ -169,7 +170,7 @@ describe('paginateDocument', () => {
       expect(used).toBeLessThanOrEqual(contentHeight + 0.5);
     }
     // hiçbir paragraf kaybolmaz
-    expect(pages.reduce((total, page) => total + page.length, 0)).toBe(60);
+    expect(pages.reduce((total, page) => total + page.length, 0)).toBe(80);
   });
 
   it('açık page-break elemanını koşulsuz kesme noktası sayar', () => {

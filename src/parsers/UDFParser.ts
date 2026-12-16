@@ -390,8 +390,8 @@ function cssOf(style: ResolvedStyle): string {
   return css.join(';');
 }
 
-/** Varsayılan satır aralığı — `<style>` bloğundaki `body` değeriyle aynı. */
-const DEFAULT_LINE_SPACING = 1.15;
+/** Varsayılan satır aralığı — `<style>` bloğundaki `body` değeriyle aynı (tek satır). */
+const DEFAULT_LINE_SPACING = 1;
 
 /**
  * Paragraf CSS'i (Rev 2026-12-13 (2)).
@@ -660,7 +660,7 @@ function renderUdfHtmlBase(doc: ParsedUdfDocument, options: RenderUdfHtmlOptions
 ${renderPageCss(doc.properties)}
 *{box-sizing:border-box}
 html{background:#e9edf2}
-body{margin:0;font-family:'Times New Roman','Liberation Serif',Tinos,serif;font-size:12pt;line-height:1.15;color:#000}
+body{margin:0;font-family:'Times New Roman','Liberation Serif',Tinos,serif;font-size:12pt;line-height:1;color:#000}
 p{margin:0;white-space:pre-wrap}
 header,footer{display:block;margin:0 0 6pt}
 table{border-collapse:collapse;width:100%}
@@ -693,7 +693,7 @@ img{max-width:100%}
 <style>
 ${renderPageCss(doc.properties)}
 *{box-sizing:border-box}
-body{margin:0;font-family:'Times New Roman','Liberation Serif',Tinos,serif;font-size:12pt;line-height:1.15;color:#000}
+body{margin:0;font-family:'Times New Roman','Liberation Serif',Tinos,serif;font-size:12pt;line-height:1;color:#000}
 p{margin:0;white-space:pre-wrap}
 header,footer{display:block;margin:0 0 6pt}
 table{border-collapse:collapse;width:100%}
@@ -716,7 +716,7 @@ ${headers}${joined}${footers}
 <style>
 ${renderPageCss(doc.properties)}
 *{box-sizing:border-box}
-body{margin:0;font-family:'Times New Roman','Liberation Serif',Tinos,serif;font-size:12pt;line-height:1.15;color:#000}
+body{margin:0;font-family:'Times New Roman','Liberation Serif',Tinos,serif;font-size:12pt;line-height:1;color:#000}
 p{margin:0;white-space:pre-wrap}
 header,footer{display:block;margin:0 0 6pt}
 table{border-collapse:collapse;width:100%}

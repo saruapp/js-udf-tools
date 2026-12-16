@@ -1,4 +1,6 @@
-import { a4BaseCss, wrapA4Html } from '../src/utils/wrap-a4';
+import JSZip from 'jszip';
+import { a4BaseCss, DOCUMENT_SPACING, wrapA4Html } from '../src/utils/wrap-a4';
+import { htmlToUdfBytes } from '../src/formats/html';
 
 /**
  * A4 sarma sözleşmesi.
@@ -30,6 +32,20 @@ describe('a4BaseCss', () => {
 
   it('varsayılan marjlar 2.5/1.5/2.5/1.5 cm', () => {
     expect(a4BaseCss()).toContain('margin: 2.5cm 1.5cm 2.5cm 1.5cm;');
+  });
+
+  it('aralık seçenekleri p kuralına yazılır (varsayılanlar değişmez)', () => {
+    expect(
+      a4BaseCss(undefined, { lineHeight: 1, paragraphSpacingPt: 0 }),
+    ).toContain('p { margin: 0 0 0pt; line-height: 1; }');
+    expect(a4BaseCss()).toContain('p { margin: 0 0 6pt; line-height: 1.5; }');
+  });
+
+  it('DOCUMENT_SPACING tek satır (1.0) + 6pt paragraf boşluğudur', () => {
+    expect(DOCUMENT_SPACING).toEqual({ lineHeight: 1, paragraphSpacingPt: 6 });
+    expect(a4BaseCss(undefined, DOCUMENT_SPACING)).toContain(
+      'p { margin: 0 0 6pt; line-height: 1; }',
+    );
   });
 });
 
@@ -67,5 +83,43 @@ describe('wrapA4Html', () => {
   it('tam belge verilirse dokunmaz', () => {
     const full = '<html><body><p>x</p></body></html>';
     expect(wrapA4Html(full)).toBe(full);
+  });
+
+  it('aralık seçeneklerini taban CSS’e geçirir', () => {
+    const html = wrapA4Html('<p>x</p>', { lineHeight: 1, paragraphSpacingPt: 6 });
+    expect(html).toContain('p { margin: 0 0 6pt; line-height: 1; }');
+  });
+});
+
+describe('aralık seçenekleri — htmlToUdfBytes', () => {
+  const xmlOf = async (html: string): Promise<string> => {
+    const bytes = await htmlToUdfBytes(html);
+    const zip = await JSZip.loadAsync(bytes);
+    return zip.file('content.xml')!.async('string');
+  };
+
+  it('varsayılan çağrı 1.5 satır aralığını ve 6pt boşluğu korur', async () => {
+    const xml = await xmlOf(wrapA4Html('<p>Varsayılan</p>'));
+    // 1.5 çarpanı UDF'te ek aralık 0.5 olarak yazılır (önceki davranış).
+    expect(xml).toContain('LineSpacing="0.5"');
+    expect(xml).toContain('SpaceAfter="6"');
+  });
+
+  it('lineHeight: 1 → LineSpacing niteliği hiç yazılmaz', async () => {
+    const xml = await xmlOf(wrapA4Html('<p>Tek satır</p>', { lineHeight: 1 }));
+    expect(xml).toContain('Tek satır');
+    expect(xml).not.toMatch(/LineSpacing=/);
+  });
+
+  it('lineHeight: 1.15 → LineSpacing="0.15" ek aralık yazar', async () => {
+    const xml = await xmlOf(wrapA4Html('<p>Aralıklı</p>', { lineHeight: 1.15 }));
+    expect(xml).toContain('LineSpacing="0.15"');
+  });
+
+  it('paragraphSpacingPt: 0 → SpaceAfter yazılmaz', async () => {
+    const xml = await xmlOf(
+      wrapA4Html('<p>Sıfır boşluk</p>', { lineHeight: 1, paragraphSpacingPt: 0 }),
+    );
+    expect(xml).not.toContain('SpaceAfter=');
   });
 });

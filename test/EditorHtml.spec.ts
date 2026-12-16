@@ -3,6 +3,7 @@ import {
   sanitizeEditorHtml,
   wrapEditorHtml,
 } from '../src/formats/editor-html';
+import { DOCUMENT_SPACING } from '../src/utils/wrap-a4';
 import * as browserEntry from '../src/browser';
 import * as rootEntry from '../src/index';
 
@@ -127,6 +128,17 @@ describe('wrapEditorHtml', () => {
   it('html benzeri metni doküman saymaz', () => {
     expect(wrapEditorHtml('<htmlx>y')).toContain('<!doctype html>');
   });
+
+  it('aralık seçeneklerini taban CSS’e taşır (varsayılan 1.5/6pt korunur)', () => {
+    const single = wrapEditorHtml('<p>x</p>', undefined, DOCUMENT_SPACING);
+    expect(single).toContain('p { margin: 0 0 6pt; line-height: 1; }');
+
+    const custom = wrapEditorHtml('<p>x</p>', undefined, {
+      lineHeight: 1.2,
+      paragraphSpacingPt: 0,
+    });
+    expect(custom).toContain('p { margin: 0 0 0pt; line-height: 1.2; }');
+  });
 });
 
 describe('girişler', () => {
@@ -135,6 +147,12 @@ describe('girişler', () => {
       expect(typeof entry.sanitizeEditorHtml).toBe('function');
       expect(typeof entry.editorA4Css).toBe('function');
       expect(typeof entry.wrapEditorHtml).toBe('function');
+    }
+  });
+
+  it('DOCUMENT_SPACING ve aralık seçenek tipi her iki girişte dışa açıktır', () => {
+    for (const entry of [rootEntry, browserEntry]) {
+      expect(entry.DOCUMENT_SPACING).toEqual({ lineHeight: 1, paragraphSpacingPt: 6 });
     }
   });
 });

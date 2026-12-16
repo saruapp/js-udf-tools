@@ -24,7 +24,8 @@ const PT_PER_PX = 0.75;
 /** Ortalama karakter genişliği / punto (serif varsayımı). */
 const CHAR_WIDTH_RATIO = 0.5;
 const DEFAULT_FONT_SIZE = 12;
-const DEFAULT_LINE_SPACING = 1.15;
+/** Varsayılan satır aralığı — `renderUdfHtml` ile aynı (tek satır, 1.0). */
+const DEFAULT_LINE_SPACING = 1;
 /** Tablo hücresi dolgusu (2pt üst + 2pt alt). */
 const CELL_PADDING = 4;
 /** Sekme karakterinin yaklaşık genişliği (punto çarpanı). */

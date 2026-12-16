@@ -46,4 +46,10 @@ export {
   udfMarginsCm,
   type CmMargins,
 } from './formats/margins';
-export { a4BaseCss, wrapA4Html, type WrapA4Options } from './utils/wrap-a4';
+export {
+  a4BaseCss,
+  wrapA4Html,
+  DOCUMENT_SPACING,
+  type DocumentSpacingOptions,
+  type WrapA4Options,
+} from './utils/wrap-a4';

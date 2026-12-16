@@ -1,4 +1,4 @@
-import { wrapA4Html } from '../utils/wrap-a4';
+import { wrapA4Html, type DocumentSpacingOptions } from '../utils/wrap-a4';
 import { DEFAULT_A4_MARGINS, type CmMargins } from './margins';
 
 /**
@@ -62,7 +62,16 @@ export function editorA4Css(margins: CmMargins): string {
  * Kenar boşlukları PDF adapter'ında (`page.pdf`) ve UDF `pageFormat`'ında
  * uygulanır; gövdede ek dolgu verilmez (çift boşluk olmasın). Taban sarma
  * kütüphanededir (`wrapA4Html`), editöre özel CSS burada eklenir.
+ *
+ * Aralık seçenekleri (`DocumentSpacingOptions`: `lineHeight`,
+ * `paragraphSpacingPt`) üçüncü parametreyle iletilir; verilmezse kütüphane
+ * varsayılanları (1.5 / 6pt) kullanılır. SARU tek satır aralığı için
+ * `DOCUMENT_SPACING` geçirir.
  */
-export function wrapEditorHtml(html: string, margins: CmMargins = DEFAULT_A4_MARGINS): string {
-  return wrapA4Html(html, { margins, css: editorA4Css(margins) });
+export function wrapEditorHtml(
+  html: string,
+  margins: CmMargins = DEFAULT_A4_MARGINS,
+  options: DocumentSpacingOptions = {},
+): string {
+  return wrapA4Html(html, { margins, css: editorA4Css(margins), ...options });
 }
