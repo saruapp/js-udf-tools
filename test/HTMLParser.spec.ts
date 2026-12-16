@@ -65,4 +65,38 @@ describe('HTMLParser', () => {
     const pElement = result.root.querySelector('p');
     expect(pElement).toBeDefined();
   });
+
+  it('semantik satır içi etiketlere varsayılan biçim verir (strong/b/em/i/u/s)', () => {
+    const html =
+      '<p><strong>K</strong><b>B</b><em>E</em><i>I</i><u>U</u><s>S</s><del>D</del></p>';
+    const result = parser.parse(html);
+    const styleOf = (tag: string) => {
+      const element = result.root.querySelector(tag);
+      expect(element).toBeDefined();
+      return result.computedStyles.get(element!) ?? {};
+    };
+
+    expect(styleOf('strong')['font-weight']).toBe('bold');
+    expect(styleOf('b')['font-weight']).toBe('bold');
+    expect(styleOf('em')['font-style']).toBe('italic');
+    expect(styleOf('i')['font-style']).toBe('italic');
+    expect(styleOf('u')['text-decoration']).toBe('underline');
+    expect(styleOf('s')['text-decoration']).toBe('line-through');
+    expect(styleOf('del')['text-decoration']).toBe('line-through');
+  });
+
+  it('CSS kuralları ve satır içi stil etiket varsayılanını ezer', () => {
+    const html = `
+      <style>
+        strong { font-weight: normal; }
+      </style>
+      <p><strong>CSS düz</strong><em style="font-style: normal">Satır içi düz</em></p>
+    `;
+    const result = parser.parse(html);
+    const strong = result.root.querySelector('strong');
+    const em = result.root.querySelector('em');
+
+    expect(result.computedStyles.get(strong!)?.['font-weight']).toBe('normal');
+    expect(result.computedStyles.get(em!)?.['font-style']).toBe('normal');
+  });
 });

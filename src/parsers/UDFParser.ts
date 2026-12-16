@@ -437,16 +437,23 @@ function renderParagraphContent(
 ): string {
   let out = '';
   let visible = false;
-  for (const reference of paragraph.contents) {
+  paragraph.contents.forEach((reference, index) => {
     if (reference.isTab) {
       out += '<span class="udf-tab">&#9;</span>';
       visible = true;
-      continue;
+      return;
     }
     const text = doc.content.slice(reference.startOffset, reference.startOffset + reference.length);
+    if (!text) return;
     // The writer appends a CDATA `\n` piece to every paragraph; it is a
-    // separator, not visible content.
-    if (!text || text === '\n') continue;
+    // separator, not visible content. A mid-paragraph `\n` reference is an
+    // explicit line break (`<br>` in source HTML / hard break).
+    if (text === '\n') {
+      if (index === paragraph.contents.length - 1) return;
+      out += '<br>';
+      visible = true;
+      return;
+    }
     const resolved = resolveStyle(styles, reference.style ?? paragraph.style, {
       family: reference.family,
       size: reference.size,
@@ -465,7 +472,7 @@ function renderParagraphContent(
     else if (resolved.superscript) html = `<sup>${html}</sup>`;
     out += html;
     visible = true;
-  }
+  });
   return visible ? out : '';
 }
 

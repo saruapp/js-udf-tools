@@ -63,4 +63,48 @@ describe('ContentBuilder', () => {
     expect(result.fullText).toBe('');
     expect(result.blockElements.length).toBe(0);
   });
+
+  /**
+   * `<br>` sözleşmesi: satır sonu HTML'deki biçimlendirme boşluğuna bağlı
+   * olmadan CDATA'ya `\n` olarak yazılır; kaynak satır sonu çift sayılmaz.
+   */
+  describe('<br> satır sonu', () => {
+    it('br etiketini paragraf içi satır sonuna çevirir (kaynak boşluksuz)', () => {
+      const parsed = parser.parse('<p>Satır 1<br>Satır 2</p>');
+      const result = contentBuilder.build(parsed.root, parsed.computedStyles);
+
+      expect(result.fullText).toBe('Satır 1\nSatır 2\n');
+    });
+
+    it('ardışık br etiketlerini korur', () => {
+      const parsed = parser.parse('<p>A<br/>B<br/>C</p>');
+      const result = contentBuilder.build(parsed.root, parsed.computedStyles);
+
+      expect(result.fullText).toBe('A\nB\nC\n');
+    });
+
+    it('br sonrası kaynak HTML biçimlendirme satır sonunu çift saymaz', () => {
+      const parsed = parser.parse('<p>Hukuki dayanak<br/>\n6698 sayılı Kanun<br/>\n6325 sayılı Kanun</p>');
+      const result = contentBuilder.build(parsed.root, parsed.computedStyles);
+
+      expect(result.fullText).toBe(
+        'Hukuki dayanak\n6698 sayılı Kanun\n6325 sayılı Kanun\n',
+      );
+    });
+
+    it('paragraf sonundaki br için kapanış satır sonu ayrı kalır', () => {
+      const parsed = parser.parse('<p>Satır 1<br/></p>');
+      const result = contentBuilder.build(parsed.root, parsed.computedStyles);
+
+      expect(result.fullText).toBe('Satır 1\n\n');
+    });
+
+    it('br içeren boş paragrafı görünür blok olarak kaydeder', () => {
+      const parsed = parser.parse('<p><br/></p>');
+      const result = contentBuilder.build(parsed.root, parsed.computedStyles);
+
+      expect(result.blockElements.length).toBe(1);
+      expect(result.fullText).toBe('\n\n');
+    });
+  });
 });

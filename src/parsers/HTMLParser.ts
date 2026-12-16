@@ -6,6 +6,23 @@ export interface ParsedHTML {
   computedStyles: Map<HTMLElement, Record<string, string>>; // element -> final styles
 }
 
+/**
+ * Semantik satır içi HTML etiketlerinin varsayılan biçimi (user-agent
+ * karşılığı): `<strong>/<b>` kalın, `<em>/<i>` italik, `<u>` altı çizili,
+ * `<s>/<strike>/<del>` üstü çizili. CSS kuralları ve satır içi stil sonradan
+ * uygulanır (özgüllük: etiket varsayılanı < CSS < inline).
+ */
+const TAG_DEFAULT_STYLES: Record<string, Record<string, string>> = {
+  strong: { 'font-weight': 'bold' },
+  b: { 'font-weight': 'bold' },
+  em: { 'font-style': 'italic' },
+  i: { 'font-style': 'italic' },
+  u: { 'text-decoration': 'underline' },
+  s: { 'text-decoration': 'line-through' },
+  strike: { 'text-decoration': 'line-through' },
+  del: { 'text-decoration': 'line-through' },
+};
+
 export class HTMLParser {
   parse(htmlString: string): ParsedHTML {
     const root = parse(htmlString);
@@ -112,6 +129,10 @@ export class HTMLParser {
       const classes = classList.length > 0 ? '.' + classList.join('.') : '';
       const id = el.id ? '#' + el.id.trim() : '';
       const tag = el.tagName?.toLowerCase() || '';
+
+      // Semantik etiket varsayılanı (CSS kurallarından/inline'dan önce).
+      const tagDefaults = TAG_DEFAULT_STYLES[tag];
+      if (tagDefaults) Object.assign(ownStyles, tagDefaults);
 
       // Kök elementi atla (tag'i olmayan)
       if (!tag && !id && classList.length === 0) {

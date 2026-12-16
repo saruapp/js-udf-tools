@@ -7,6 +7,8 @@ export interface TextPiece {
   length: number;
   /** Sekme karakteri (UDF `<tab/>`). */
   isTab?: boolean;
+  /** `<br>` kaynaklı paragraf içi satır sonu (kapanış `\n` parçasından ayrılır). */
+  isBreak?: boolean;
   element: HTMLElement;
   ownerElement: HTMLElement;
   blockElement: HTMLElement;
@@ -35,6 +37,9 @@ export class ContentBuilder {
     // engeller (paragraf sırası DOM sırasıyla aynı kalır).
     let currentBlock: HTMLElement | null = null;
 
+    const body = root.querySelector('body');
+    const traversalRoot = body || root;
+
     // UYAP export paritesi: her metin paragrafı CDATA'da kendi `\n` parçasıyla
     // biter (resmî UDF'lerde `startOffset=N length=1` olarak görülür). Bu olmadan
     // ardışık paragrafların metni CDATA'da yapışır (`BirinciIkinci`).
@@ -42,7 +47,8 @@ export class ContentBuilder {
       const pieces = blockTextPieces.get(block);
       if (!pieces || pieces.length === 0) return;
       const last = pieces[pieces.length - 1];
-      if (last.text.endsWith('\n')) return;
+      // `isBreak`: paragrafın son öğesi `<br>` ise kapanış `\n`'i yine eklenir.
+      if (!last.isBreak && last.text.endsWith('\n')) return;
       pieces.push({
         text: '\n',
         startOffset: currentOffset,
@@ -56,13 +62,54 @@ export class ContentBuilder {
       currentOffset += 1;
     };
 
+    /**
+     * `<br>` → paragraf içi satır sonu (`\n`).
+     *
+     * Kaynak HTML'deki biçimlendirme boşluğuna (satır sonu karakterinin
+     * varlığına) bağlı kalmaz; paragraf kapanış `\n`'inden `isBreak` ile
+     * ayrılır (render `<br>` üretir).
+     */
+    const appendBreak = (element: HTMLElement): void => {
+      if (!currentBlock) {
+        const block = this.findNearestBlock(element, traversalRoot);
+        if (!blockTextPieces.has(block)) {
+          blockElements.push(block);
+          blockTextPieces.set(block, []);
+        }
+        currentBlock = block;
+      }
+      const parent = element.parentNode;
+      blockTextPieces.get(currentBlock)!.push({
+        text: '\n',
+        startOffset: currentOffset,
+        length: 1,
+        isBreak: true,
+        element: parent,
+        ownerElement: parent,
+        blockElement: currentBlock,
+        styleName: 'default',
+      });
+      fullText.push('\n');
+      currentOffset += 1;
+    };
+
     const traverseChildren = (el: HTMLElement) => {
+      // Kaynak HTML'de `<br/>` sonrası satır sonu yalnız biçimlendirmedir;
+      // açık break zaten eklendi (CDATA'da çift `\n` oluşmasın).
+      let afterBreak = false;
       for (const node of el.childNodes) {
         if (node.nodeType === NodeType.ELEMENT_NODE) {
           const element = node as HTMLElement;
           const tag = element.tagName?.toLowerCase();
+          afterBreak = false;
 
           if (tag === 'style' || tag === 'script' || tag === 'head') {
+            continue;
+          }
+
+          if (tag === 'br') {
+            appendBreak(element);
+            afterBreak = true;
             continue;
           }
 
@@ -113,7 +160,11 @@ export class ContentBuilder {
             appendBlockNewline(element);
           }
         } else if (node.nodeType === NodeType.TEXT_NODE) {
-          const text = node.textContent || '';
+          let text = node.textContent || '';
+          if (afterBreak) {
+            text = text.replace(/^\r?\n/, '');
+            afterBreak = false;
+          }
           // Yalnız sekme içeren metin düğümü de UDF `<tab/>` üretir.
           if (text.trim().length > 0 || text.indexOf('	') !== -1) {
             if (!currentBlock) {
@@ -161,9 +212,6 @@ export class ContentBuilder {
         }
       }
     };
-
-    const body = root.querySelector('body');
-    const traversalRoot = body || root;
 
     traverseChildren(traversalRoot);
 
@@ -215,7 +263,7 @@ export class ContentBuilder {
     if (tag === 'style' || tag === 'script' || tag === 'head') {
       return false;
     }
-    if (tag === 'img') {
+    if (tag === 'img' || tag === 'br') {
       return true;
     }
     for (const node of el.childNodes) {

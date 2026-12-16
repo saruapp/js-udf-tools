@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { UDFConverter } from '../src/core/UDFConverter';
-import { parseUdf, renderUdfHtml } from '../src/parsers/UDFParser';
+import { parseUdf, renderUdfHtml, type ParsedUdfDocument } from '../src/parsers/UDFParser';
 import { IFile, IFileSystem } from '../src/interfaces/IFileSystem';
 
 function base64(bytes: Uint8Array): string {
@@ -156,5 +156,76 @@ describe('UDF biçim paritesi', () => {
     const second = await parseUdf(bytes);
 
     expect(renderUdfHtml(first)).toBe(renderUdfHtml(second));
+  });
+
+  const firstParagraph = async (html: string) => {
+    const { bytes } = await convert(html);
+    const doc = await parseUdf(bytes);
+    const paragraph = doc.elements.find((element) => element.type === 'paragraph');
+    if (!paragraph || paragraph.type !== 'paragraph') throw new Error('paragraph yok');
+    return { doc, paragraph };
+  };
+
+  const flagsOf = (
+    doc: ParsedUdfDocument,
+    paragraph: {
+      contents: Array<{
+        startOffset: number;
+        length: number;
+        bold?: boolean;
+        italic?: boolean;
+        underline?: boolean;
+        strikethrough?: boolean;
+      }>;
+    },
+  ) =>
+    paragraph.contents.map((content) => ({
+      text: doc.content.slice(content.startOffset, content.startOffset + content.length),
+      bold: content.bold,
+      italic: content.italic,
+      underline: content.underline,
+      strikethrough: content.strikethrough,
+    }));
+
+  it('semantik satır içi etiketleri (strong/b/em/i/u/s) biçim olarak yazar', async () => {
+    const { doc, paragraph } = await firstParagraph(
+      '<p><strong>Kalın</strong><b>B</b><em>İtalik</em><i>I</i><u>Altı</u><s>Çizili</s></p>',
+    );
+
+    expect(flagsOf(doc, paragraph)).toEqual([
+      expect.objectContaining({ text: 'Kalın', bold: true }),
+      expect.objectContaining({ text: 'B', bold: true }),
+      expect.objectContaining({ text: 'İtalik', italic: true }),
+      expect.objectContaining({ text: 'I', italic: true }),
+      expect.objectContaining({ text: 'Altı', underline: true }),
+      expect.objectContaining({ text: 'Çizili', strikethrough: true }),
+      expect.objectContaining({ text: '\n' }),
+    ]);
+  });
+
+  it('satır içi CSS semantik etiket varsayılanını ezer (font-weight: normal)', async () => {
+    const { doc, paragraph } = await firstParagraph(
+      '<p><strong style="font-weight: normal">Düz</strong></p>',
+    );
+
+    const first = flagsOf(doc, paragraph)[0];
+    expect(first.text).toBe('Düz');
+    expect(first.bold).toBeFalsy();
+  });
+
+  it('br satır sonunu UDF’ten HTML’e <br> olarak geri taşır', async () => {
+    const { xml, bytes } = await convert('<p>Satır 1<br/>Satır 2</p>');
+    expect(xml).toContain('Satır 1\nSatır 2\n');
+
+    const doc = await parseUdf(bytes);
+    const html = renderUdfHtml(doc);
+    expect(html).toMatch(/Satır 1[\s\S]*?<br[\s\S]*?Satır 2/);
+  });
+
+  it('strong HTML çıktısında kalın (<span> font-weight:bold) olur', async () => {
+    const { bytes } = await convert('<p><strong>44618</strong> numarası</p>');
+    const html = renderUdfHtml(await parseUdf(bytes));
+
+    expect(html).toMatch(/font-weight:bold[^>]*>44618</);
   });
 });
