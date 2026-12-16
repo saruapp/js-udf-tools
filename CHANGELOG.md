@@ -1,3 +1,14 @@
+## 0.8.1 (2026-12-16)
+
+- **`editorA4Css` sınıf paritesi:** editör/export CSS'ine `.bold`, `.italic`,
+  `.bold-italic`, `.underline` (satır içi span sınıfları), `.subheading`,
+  `.gap` eklendi; `.info/.party/.meta` alt boşluğu `0`, `.party` ve
+  `.subheading` altı çizili, `.body/.item` ilk satır girintisi `1.25cm` +
+  `margin-bottom: 3pt`, `.kvkk-title` üst boşluğu `12pt`.
+- Hata düzeltmesi: `<span class="bold">1.1.</span>` gibi satır içi sınıflar
+  editör/export CSS'inde tanımlı olmadığından UDF'te kalın/italik/altı çizili
+  basılmıyordu.
+
 ## 0.8.0 (2026-12-16)
 
 - **A4 aralık seçenekleri:** `a4BaseCss(margins, options?)`, `wrapA4Html` ve

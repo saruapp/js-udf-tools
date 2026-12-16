@@ -228,4 +228,21 @@ describe('UDF biçim paritesi', () => {
 
     expect(html).toMatch(/font-weight:bold[^>]*>44618</);
   });
+
+  it('satır içi span sınıfları (.bold/.bold-italic/.underline) davet maddelerinde uygulanır', async () => {
+    const { doc, paragraph } = await firstParagraph(
+      '<style>.bold{font-weight:bold}.bold-italic{font-weight:bold;font-style:italic}.underline{text-decoration:underline}</style>' +
+        '<p class="item"><span class="bold">1.1.</span> Metin <span class="bold">2.1.</span> ' +
+        '<span class="bold-italic">3.1.</span> <span class="underline">altı</span></p>',
+    );
+
+    expect(flagsOf(doc, paragraph)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ text: '1.1.', bold: true }),
+        expect.objectContaining({ text: '2.1.', bold: true }),
+        expect.objectContaining({ text: '3.1.', bold: true, italic: true }),
+        expect.objectContaining({ text: 'altı', underline: true }),
+      ]),
+    );
+  });
 });

@@ -82,6 +82,40 @@ describe('editorA4Css', () => {
     expect(css).toContain('.kvkk { font-size: 9pt; text-align: justify; }');
     expect(css).not.toContain('@page');
   });
+
+  it('satır içi sınıf ve yeni iş-belgesi kurallarını tanımlar', () => {
+    const css = editorA4Css({ top: 2, bottom: 2, left: 2, right: 2 });
+    for (const cls of [
+      'bold',
+      'italic',
+      'bold-italic',
+      'underline',
+      'gap',
+      'subheading',
+      'signature',
+      'signature-block',
+      'center',
+      'blank',
+      'label',
+    ]) {
+      expect(css).toMatch(new RegExp(`\\.${cls}\\s*\\{`));
+    }
+    expect(css).toContain('.bold { font-weight: bold; }');
+    expect(css).toContain('.italic { font-style: italic; }');
+    expect(css).toContain('.bold-italic { font-weight: bold; font-style: italic; }');
+    expect(css).toContain('.underline { text-decoration: underline; }');
+    expect(css).toContain('.info, .party, .meta { font-weight: bold; margin-bottom: 0; }');
+    expect(css).toContain('.party { text-decoration: underline; }');
+    expect(css).toContain('.subheading { font-weight: bold; text-decoration: underline; }');
+    expect(css).toContain('.gap { margin-top: 8pt; }');
+    expect(css).toContain(
+      '.item { margin-bottom: 3pt; text-indent: 1.25cm; text-align: justify; }',
+    );
+    expect(css).toContain(
+      '.body { margin-bottom: 3pt; text-indent: 1.25cm; text-align: justify; }',
+    );
+    expect(css).toContain('.kvkk-title { margin-top: 12pt;');
+  });
 });
 
 describe('wrapEditorHtml', () => {

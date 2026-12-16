@@ -99,4 +99,21 @@ describe('HTMLParser', () => {
     expect(result.computedStyles.get(strong!)?.['font-weight']).toBe('normal');
     expect(result.computedStyles.get(em!)?.['font-style']).toBe('normal');
   });
+
+  it('çoklu sınıfta her sınıfın kuralı ayrı uygulanır (party gap)', () => {
+    const html = `
+      <style>
+        .party { font-weight: bold; text-decoration: underline; }
+        .gap { margin-top: 8pt; }
+      </style>
+      <p class="party gap">Başvurucu</p>
+    `;
+    const result = parser.parse(html);
+    const p = result.root.querySelector('p');
+    const styles = result.computedStyles.get(p!);
+
+    expect(styles?.['font-weight']).toBe('bold');
+    expect(styles?.['text-decoration']).toBe('underline');
+    expect(styles?.['margin-top']).toBe('8pt');
+  });
 });

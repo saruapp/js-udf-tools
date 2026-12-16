@@ -145,10 +145,13 @@ export class HTMLParser {
         return;
       }
 
-      // Seçicileri oluştur — CSS özgüllük sırasıyla: tag < class < tag.class < id.
+      // Seçicileri oluştur — CSS özgüllük sırasıyla: tag < tek sınıflar <
+      // çoklu sınıf (`.a.b`) < tag.sınıflar < id. `class="party gap"` gibi çoklu
+      // sınıflarda her sınıfın kuralı (`.party`, `.gap`) ayrı ayrı uygulanır.
       const selectors: string[] = [];
       if (tag) selectors.push(tag);
-      if (classes) selectors.push(classes);
+      for (const cls of classList) selectors.push(`.${cls}`);
+      if (classList.length > 1) selectors.push(classes);
       if (tag && classes) selectors.push(`${tag}${classes}`);
       if (id) selectors.push(id);
 
