@@ -143,9 +143,28 @@ export class ContentBuilder {
 
             const styles = computedStyles.get(element) || {};
             const isPageBreak = styles['page-break-before'] === 'always';
+            const visible = this.hasVisibleContent(element);
+            // Boş tablo hücresi: UYAP en az bir içerik bekler; boşluk karakteri
+            // yazılır (resmî editörün boş hücre karşılığı).
+            if ((tag === 'td' || tag === 'th') && !visible) {
+              const spacePiece: TextPiece = {
+                text: ' ',
+                startOffset: currentOffset,
+                length: 1,
+                element,
+                ownerElement: element,
+                blockElement: element,
+                styleName: 'default',
+              };
+              blockTextPieces.set(element, [spacePiece]);
+              fullText.push(' ');
+              currentOffset += 1;
+            }
             // Boş `page-break` div'leri metin içermez ama yine de eleman
-            // sırasına girmeli (SPEC: page-break-before desteği).
-            if (isPageBreak || this.hasVisibleContent(element)) {
+            // sırasına girmeli (SPEC: page-break-before desteği). Boş tablo da
+            // (tüm hücreler boş) öğe ağacında yer almalı; aksi halde tablo
+            // düşer.
+            if (isPageBreak || visible || tag === 'table') {
               blockElements.push(element);
               blockTextPieces.set(element, []);
               currentBlock = element;

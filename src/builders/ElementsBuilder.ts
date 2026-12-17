@@ -12,6 +12,7 @@ import {
 } from '../models/UDFElements';
 import { ContentBuildResult, TextPiece } from './ContentBuilder';
 import { StylesBuilder } from './StylesBuilder';
+import { CM_TO_PT } from '../formats/margins';
 
 export class ElementsBuilder {
   private stylesBuilder: StylesBuilder;
@@ -19,6 +20,8 @@ export class ElementsBuilder {
   private allPieces: TextPiece[] = [];
   private imageOffsets: Map<HTMLElement, number> = new Map();
   private listIdCounter = 0;
+  /** Tablo sütun genişlikleri için sayfa içerik genişliği (A4 eksi sol/sağ marj, pt). */
+  private contentWidthPt = 21 * CM_TO_PT;
 
   constructor(stylesBuilder: StylesBuilder) {
     this.stylesBuilder = stylesBuilder;
@@ -35,9 +38,11 @@ export class ElementsBuilder {
   build(
     contentResult: ContentBuildResult,
     computedStyles: Map<HTMLElement, Record<string, string>>,
+    margins: { left?: number; right?: number } = {},
   ): UDFElement[] {
     this.computedStyles = computedStyles;
     this.imageOffsets = contentResult.imageOffsets;
+    this.contentWidthPt = Math.max(1, 21 * CM_TO_PT - (margins.left ?? 0) - (margins.right ?? 0));
     const elements: UDFElement[] = [];
     const { blockElements, blockTextPieces } = contentResult;
 
@@ -62,9 +67,12 @@ export class ElementsBuilder {
       // Tablo içindeki img'ler createTable tarafından ele alınır
       if (tag === 'img') return !this.isInsideTable(block);
 
+      // Tablo içindeki paragraflar createTable'de hücrelere yazılır; tablo
+      // dışı blok olarak ayrıca eklenmez (metin tablonun altında tekrar etmez).
+      if (this.isInsideTable(block)) return false;
+
       // Kapsayıcıları ele
       if (tag === 'ul' || tag === 'ol') return false;
-      if (tag === 'th' || tag === 'td' || tag === 'tr') return false;
 
       // Sadece metin içeren blokları al
       return pieces.length > 0;
@@ -290,16 +298,19 @@ export class ElementsBuilder {
           paragraphs.push(this.createImageParagraph(imgEl));
         }
 
+        // UYAP boş hücrede de en az bir paragraf bekler (<cell/> olmasın).
+        if (paragraphs.length === 0) {
+          paragraphs.push(this.createParagraph(cellEl, []));
+        }
+
         const cellStyles = this.computedStyles.get(cellEl) || {};
         const colspan = cellEl.getAttribute('colspan');
         const rowspan = cellEl.getAttribute('rowspan');
 
         cells.push({
           colspan: colspan ? parseInt(colspan) : undefined,
-          rowspan: rowspan ? parseInt(rowspan) : undefined,
-          bgColor: this.getColorInt(cellStyles['background-color']),
-          vAlign: this.getVAlign(cellStyles['vertical-align']),
-          hAlign: this.getHAlign(cellStyles['text-align']),
+          rowspan: rowspan && parseInt(rowspan) > 1 ? parseInt(rowspan) : undefined,
+          fillColor: this.getColorInt(cellStyles['background-color']),
           paragraphs,
         });
       }
@@ -420,28 +431,6 @@ export class ElementsBuilder {
       justify: 3,
     };
     return map[textAlign || 'left'] ?? 0;
-  }
-
-  /**
-   * Dikey hizalamayı UDF vAlign değerine çevirir
-   */
-  private getVAlign(verticalAlign?: string): 'top' | 'middle' | 'bottom' {
-    if (verticalAlign?.includes('top')) return 'top';
-    if (verticalAlign?.includes('bottom')) return 'bottom';
-    return 'middle';
-  }
-
-  /**
-   * Yatay hizalamayı UDF hAlign değerine çevirir
-   */
-  private getHAlign(textAlign?: string): 'left' | 'center' | 'right' | 'justify' {
-    const map: Record<string, 'left' | 'center' | 'right' | 'justify'> = {
-      left: 'left',
-      center: 'center',
-      right: 'right',
-      justify: 'justify',
-    };
-    return map[textAlign || 'left'] ?? 'left';
   }
 
   /**
@@ -661,11 +650,99 @@ export class ElementsBuilder {
   }
 
   /**
-   * Sütun genişliklerini hesaplar
+   * `<col>` genişliği → punto değeri ya da oran (yüzde).
+   * `%` oran; `pt` doğrudan; `px`/birimsiz 0.75 ile puntoya çevrilir.
+   */
+  private parseColumnWidth(raw?: string): { pt: number } | { ratio: number } | null {
+    if (!raw) return null;
+    const match = raw
+      .trim()
+      .toLowerCase()
+      .match(/^(\d+(?:\.\d+)?)(%|px|pt)?$/);
+    if (!match) return null;
+    const amount = parseFloat(match[1]);
+    if (!Number.isFinite(amount) || amount <= 0) return null;
+    const unit = match[2] ?? 'px';
+    if (unit === '%') return { ratio: amount / 100 };
+    if (unit === 'pt') return { pt: amount };
+    return { pt: amount * 0.75 };
+  }
+
+  /**
+   * `<col>` üzerindeki **yalnız kendi** genişlik bildirimi: satır içi
+   * `style="width:…"` veya `width="…"` attribute'u.
+   *
+   * `min-width` ve tablodan/üstten miras kalan `width` (ör. `table { width: 100% }`)
+   * sayılmaz; editörün `<col style="min-width: 25px">` sütunları sütunun
+   * kendine ait genişliği değildir.
+   */
+  private ownColumnWidth(col: HTMLElement): string | undefined {
+    const style = col.getAttribute('style') ?? '';
+    const declared = style.match(/(?:^|;)\s*width\s*:\s*([^;]+)/i);
+    if (declared) return declared[1].trim();
+    const attribute = col.getAttribute('width');
+    return attribute ? attribute.trim() : undefined;
+  }
+
+  /**
+   * Sütun genişliklerini punto cinsinden hesaplar.
+   *
+   * Sayfa içerik genişliği (A4 eksi sol/sağ kenar boşluğu) esas alınır;
+   * `<colgroup>/<col>` kendi genişliği varsa o oranla, yoksa kalan alan eşit
+   * bölünür. Toplam içerik genişliğini aşarsa orantılı küçültülür.
    */
   private getColumnSpans(tableEl: HTMLElement, columnCount: number): string {
-    // Varsayılan olarak eşit genişlik
-    const width = 100 / columnCount;
-    return Array(columnCount).fill(`${width}%`).join(',');
+    const columns = Math.max(1, columnCount);
+    const contentWidth = this.contentWidthPt;
+    const cols = tableEl.querySelectorAll('col').filter((col) => {
+      let current: HTMLElement | null = col.parentNode;
+      while (current) {
+        if (current === tableEl) return true;
+        if (current.tagName?.toLowerCase() === 'table') return false;
+        current = current.parentNode;
+      }
+      return false;
+    });
+
+    const widths: Array<number | null> = [];
+    for (let index = 0; index < columns; index += 1) {
+      const col = cols[index];
+      const parsed = col ? this.parseColumnWidth(this.ownColumnWidth(col)) : null;
+      if (!parsed) {
+        widths.push(null);
+      } else if ('ratio' in parsed) {
+        widths.push(contentWidth * parsed.ratio);
+      } else {
+        widths.push(parsed.pt);
+      }
+    }
+
+    const defined = widths.filter((value): value is number => value !== null);
+    const hasMissing = defined.length < columns;
+    let resolved: number[];
+    if (defined.length === 0) {
+      resolved = Array(columns).fill(contentWidth / columns);
+    } else if (!hasMissing) {
+      resolved = widths as number[];
+    } else {
+      const missing = columns - defined.length;
+      const remaining = contentWidth - defined.reduce((sum, width) => sum + width, 0);
+      const share = remaining > 0 ? remaining / missing : contentWidth / columns;
+      resolved = widths.map((value) => value ?? share);
+    }
+
+    const resolvedTotal = resolved.reduce((sum, width) => sum + width, 0);
+    const scale = resolvedTotal > contentWidth ? contentWidth / resolvedTotal : 1;
+    // UYAP `columnSpans` değerleri tam sayı puandır ("100,100,100").
+    const rounded = resolved.map((width) => Math.round(width * scale));
+    const targetTotal = Math.floor(contentWidth + 1e-6);
+    const roundedTotal = rounded.reduce((sum, width) => sum + width, 0);
+    if (hasMissing || resolvedTotal > contentWidth) {
+      // Dolan sütunlarda yuvarlama toplamı içerik genişliğini geçmesin.
+      rounded[rounded.length - 1] += targetTotal - roundedTotal;
+    } else if (roundedTotal > targetTotal) {
+      rounded[rounded.length - 1] -= roundedTotal - targetTotal;
+    }
+    return rounded.join(',');
   }
 }

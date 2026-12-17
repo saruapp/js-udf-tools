@@ -155,12 +155,19 @@ function parseParagraph(node: XmlNode): UDFParagraph {
 }
 
 function parseCell(node: XmlNode): UDFCell {
+  const legacyVAlign = textAttr(node, 'vAlign');
+  const legacyAlign = legacyVAlign === 'middle' ? 'vcenter' : (legacyVAlign as UDFCell['align']);
   return {
     colspan: numberAttr(node, 'colspan'),
     rowspan: numberAttr(node, 'rowspan'),
-    bgColor: numberAttr(node, 'bgColor'),
-    vAlign: textAttr(node, 'vAlign') as UDFCell['vAlign'],
+    fillColor: numberAttr(node, 'fillColor') ?? numberAttr(node, 'bgColor'),
+    align: (textAttr(node, 'align') as UDFCell['align']) ?? legacyAlign,
     hAlign: textAttr(node, 'hAlign') as UDFCell['hAlign'],
+    border: textAttr(node, 'border'),
+    borderStyle: textAttr(node, 'borderStyle'),
+    borderWidth: numberAttr(node, 'borderWidth'),
+    borderColor: numberAttr(node, 'borderColor'),
+    borderSpec: textAttr(node, 'borderSpec'),
     paragraphs: childrenNamed(node, 'paragraph').map(parseParagraph),
   };
 }
@@ -498,8 +505,11 @@ function renderCell(doc: ParsedUdfDocument, styles: Map<string, UDFStyle>, cell:
   if (cell.colspan && cell.colspan > 1) attrs.push(`colspan="${cell.colspan}"`);
   if (cell.rowspan && cell.rowspan > 1) attrs.push(`rowspan="${cell.rowspan}"`);
   const css: string[] = [];
-  if (cell.bgColor !== undefined) css.push(`background:${color(cell.bgColor)}`);
-  if (cell.vAlign) css.push(`vertical-align:${cell.vAlign}`);
+  if (cell.border && cell.border !== 'borderNone') css.push('border:1px solid #000');
+  if (cell.fillColor !== undefined) css.push(`background:${color(cell.fillColor)}`);
+  if (cell.align) {
+    css.push(`vertical-align:${cell.align === 'vcenter' ? 'middle' : cell.align}`);
+  }
   if (cell.hAlign) css.push(`text-align:${cell.hAlign}`);
   if (css.length > 0) attrs.push(`style="${css.join(';')}"`);
   const suffix = attrs.length > 0 ? ` ${attrs.join(' ')}` : '';

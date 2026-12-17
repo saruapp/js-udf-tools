@@ -61,6 +61,39 @@ describe('parseUdf', () => {
 
     await expect(parseUdf(bytes)).rejects.toThrow(/UDF/);
   });
+
+  it('reads new cell attributes and legacy vAlign/bgColor as fallback', async () => {
+    const zip = new JSZip();
+    zip.file(
+      'content.xml',
+      `<?xml version="1.0" encoding="UTF-8"?>
+<template format_id="1.8"><content><![CDATA[A
+]]></content>
+<elements resolver="hvl-default">
+<table tableName="Sabit" columnCount="2" border="borderCell">
+<row rowName="row1" rowType="dataRow">
+<cell border="borderCell" borderSpec="15" align="vcenter" fillColor="-65536"><paragraph Alignment="0"><content startOffset="0" length="1"/></paragraph></cell>
+<cell vAlign="middle" bgColor="-256" hAlign="center"><paragraph Alignment="0"><content startOffset="0" length="1"/></paragraph></cell>
+</row></table></elements><styles/></template>`,
+    );
+    const bytes = await zip.generateAsync({ type: 'nodebuffer' });
+    const doc = await parseUdf(bytes);
+    const table = doc.elements.find((element) => element.type === 'table');
+    if (!table || table.type !== 'table') throw new Error('tablo bulunamadı');
+    const [newCell, legacyCell] = table.rows[0].cells;
+
+    expect(newCell).toMatchObject({
+      border: 'borderCell',
+      borderSpec: '15',
+      align: 'vcenter',
+      fillColor: -65536,
+    });
+    expect(legacyCell).toMatchObject({
+      align: 'vcenter',
+      fillColor: -256,
+      hAlign: 'center',
+    });
+  });
 });
 
 describe('renderUdfHtml', () => {
@@ -168,8 +201,8 @@ describe('renderUdfHtml', () => {
                 cells: [
                   {
                     colspan: 2,
-                    bgColor: -65536,
-                    vAlign: 'middle',
+                    fillColor: -65536,
+                    align: 'vcenter',
                     hAlign: 'center',
                     paragraphs: [
                       {
@@ -202,6 +235,53 @@ describe('renderUdfHtml', () => {
     expect(html).toContain('vertical-align:middle');
     expect(html).toContain('text-align:center');
     expect(html).toContain('>B<');
+  });
+
+  it('renders cell borders for borderCell and skips borderNone', () => {
+    const html = renderUdfHtml(
+      doc({
+        content: 'A\nB\nC\n',
+        elements: [
+          {
+            type: 'table',
+            rows: [
+              {
+                cells: [
+                  {
+                    border: 'borderCell',
+                    align: 'vcenter',
+                    fillColor: -65536,
+                    paragraphs: [
+                      {
+                        type: 'paragraph',
+                        alignment: 0,
+                        contents: [{ startOffset: 0, length: 1 }],
+                      },
+                    ],
+                  },
+                  {
+                    border: 'borderNone',
+                    paragraphs: [
+                      {
+                        type: 'paragraph',
+                        alignment: 0,
+                        contents: [{ startOffset: 2, length: 1 }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(html).toContain('border:1px solid #000');
+    expect(html).toContain('background:#ff0000');
+    expect(html).toContain('vertical-align:middle');
+    // borderNone hücresinde kenarlık stili yok.
+    expect(html).toMatch(/<td><p[^>]*>B</);
   });
 
   it('escapes HTML from the document text', () => {

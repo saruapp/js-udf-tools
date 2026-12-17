@@ -147,23 +147,32 @@ export class XMLBuilder {
   }
 
   private buildTable(parent: any, t: UDFTable) {
-    const tableElem = parent.ele('table');
-    // TODO: sütun genişlikleri, border vs.
-    for (const row of t.rows) {
-      const rowElem = tableElem.ele('row');
+    const columnCount = t.columnCount ?? t.rows[0]?.cells.length ?? 1;
+    // UYAP tablo çizgisini tablo düzeyindeki `border="borderCell"`ten okur;
+    // geometri öznitelikleri (borderStyle/Width/...) yalnız özel kenarlıkta
+    // yazılır, varsayılan tabloda yazılmaz. Hücreler çıplaktır.
+    const tableElem = parent.ele('table', {
+      tableName: 'Sabit',
+      columnCount,
+      columnSpans: t.columnSpans,
+      border: t.border ?? 'borderCell',
+    });
+    t.rows.forEach((row, index) => {
+      const rowElem = tableElem.ele('row', {
+        rowName: `row${index + 1}`,
+        rowType: 'dataRow',
+      });
       for (const cell of row.cells) {
-        const cellElem = rowElem.ele('cell', {
-          colspan: cell.colspan,
-          rowspan: cell.rowspan,
-          bgColor: cell.bgColor,
-          vAlign: cell.vAlign,
-          hAlign: cell.hAlign,
-        });
+        const attrs: Record<string, any> = {};
+        if (cell.fillColor !== undefined) attrs.fillColor = cell.fillColor;
+        if (cell.colspan) attrs.colspan = cell.colspan;
+        if (cell.rowspan && cell.rowspan > 1) attrs.rowspan = cell.rowspan;
+        const cellElem = rowElem.ele('cell', attrs);
         for (const para of cell.paragraphs) {
           this.buildParagraph(cellElem, para);
         }
       }
-    }
+    });
   }
 
   private buildImage(parent: any, img: UDFImage) {

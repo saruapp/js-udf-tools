@@ -67,9 +67,19 @@ export interface UDFRow {
 export interface UDFCell {
   colspan?: number;
   rowspan?: number;
-  bgColor?: number; // UDF integer color
-  vAlign?: 'top' | 'middle' | 'bottom';
+  /** Hücre zemin rengi (signed ARGB int, UDF `fillColor`). */
+  fillColor?: number;
+  /** Dikey hizalama: `top` | `vcenter` | `bottom` (UDF `align`). */
+  align?: 'top' | 'vcenter' | 'bottom';
+  /** Eski UDF dosyalarındaki yatay hizalama (UYAP'ta yok; yazılmaz). */
   hAlign?: 'left' | 'center' | 'right' | 'justify';
+  /** Hücre çerçevesi (UDF `border`, ör. `borderCell` / `borderNone`). */
+  border?: string;
+  borderStyle?: string;
+  borderWidth?: number;
+  borderColor?: number;
+  /** UYAP çerçeve özellik maskesi (ör. `15`). */
+  borderSpec?: string;
   paragraphs: UDFParagraph[];
 }
 

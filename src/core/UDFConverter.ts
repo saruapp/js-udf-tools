@@ -85,8 +85,16 @@ export class UDFConverter {
     const contentBuilder = new ContentBuilder();
     const contentResult = contentBuilder.build(parsed.root, parsed.computedStyles);
 
+    // Kenar boşlukları (pt): hem pageFormat hem tablo sütun genişliği için.
+    const margins = {
+      top: options?.margins?.top ?? 42.525,
+      bottom: options?.margins?.bottom ?? 42.525,
+      left: options?.margins?.left ?? 42.525,
+      right: options?.margins?.right ?? 42.525,
+    };
+
     const elementsBuilder = new ElementsBuilder(stylesBuilder);
-    const elements = elementsBuilder.build(contentResult, parsed.computedStyles);
+    const elements = elementsBuilder.build(contentResult, parsed.computedStyles, margins);
 
     // 3. Properties
     const properties = {
@@ -94,10 +102,10 @@ export class UDFConverter {
         // UYAP editörü int bekler; 1 = A4 (ampirik olarak doğrulandı).
         // pageSize yalnız API uyumluluğu için durur; tüm değerler "1" üretir.
         mediaSizeName: '1',
-        leftMargin: options?.margins?.left ?? 42.525,
-        rightMargin: options?.margins?.right ?? 42.525,
-        topMargin: options?.margins?.top ?? 42.525,
-        bottomMargin: options?.margins?.bottom ?? 42.525,
+        leftMargin: margins.left,
+        rightMargin: margins.right,
+        topMargin: margins.top,
+        bottomMargin: margins.bottom,
         paperOrientation: '1',
         headerFOffset: 20.0,
         footerFOffset: 20.0,
