@@ -60,10 +60,18 @@ export class ElementsBuilder {
       // Sayfa sonu işareti (boş div olabilir; metin şartı aranmaz).
       if (this.isPageBreak(block)) return true;
 
-      // ⭐ ÖZEL ELEMENTLER (her zaman tut)
-      if (tag === 'table') return true;
+      // Üstbilgi/altbilgi kendisi her zaman tutulur.
       if (tag === 'header') return true;
       if (tag === 'footer') return true;
+
+      // Üstbilgi/altbilgi içindeki bloklar ayrı gövde elemanı olmaz; metinleri
+      // `createHeader`/`createFooter` içinde toplanır. İstisna: antet tablosu
+      // (`<header><table>…`) gövde tablosu olarak kalır — UDF header yalnız
+      // paragraf taşır, antet yerleşimi bu yolla korunur.
+      if (this.isInsideDecoration(block)) return tag === 'table';
+
+      // ⭐ ÖZEL ELEMENTLER (her zaman tut)
+      if (tag === 'table') return true;
       // Tablo içindeki img'ler createTable tarafından ele alınır
       if (tag === 'img') return !this.isInsideTable(block);
 
@@ -91,11 +99,11 @@ export class ElementsBuilder {
 
       // ⭐ HEADER
       if (tag === 'header') {
-        elements.push(this.createHeader(block, pieces));
+        elements.push(this.createHeader(block));
       }
       // ⭐ FOOTER
       else if (tag === 'footer') {
-        elements.push(this.createFooter(block, pieces));
+        elements.push(this.createFooter(block));
       }
       // ⭐ TABLO
       else if (tag === 'table') {
@@ -391,31 +399,62 @@ export class ElementsBuilder {
   }
 
   /**
-   * Header oluşturur
+   * Üstbilgi oluşturur.
+   *
+   * Metin alt ağaçtan toplanır (`<header><p>…</p></header>`): paragraf
+   * içindeki metinler aksi hâlde gövdeye sızıyor, header ise boş kalıyordu.
+   * Antet tablosu (`<header><table>`) metni gövde tablosu olarak işlenir,
+   * bu nedenle tablo içi parçalar dışarıda bırakılır.
    */
-  private createHeader(el: HTMLElement, pieces: TextPiece[]): UDFHeader {
+  private createHeader(el: HTMLElement): UDFHeader {
     const styles = this.computedStyles.get(el) || {};
 
     return {
       type: 'header',
       background: this.getColorInt(styles['background-color']),
       foreground: this.getColorInt(styles['color']),
-      paragraphs: [this.createParagraph(el, pieces)],
+      paragraphs: [this.createParagraph(el, this.getDecorationPieces(el))],
     };
   }
 
   /**
-   * Footer oluşturur
+   * Footer oluşturur (metin alt ağaçtan toplanır; `<footer><p>…</p></footer>`).
    */
-  private createFooter(el: HTMLElement, pieces: TextPiece[]): UDFFooter {
+  private createFooter(el: HTMLElement): UDFFooter {
     const styles = this.computedStyles.get(el) || {};
 
     return {
       type: 'footer',
       background: this.getColorInt(styles['background-color']),
       foreground: this.getColorInt(styles['color']),
-      paragraphs: [this.createParagraph(el, pieces)],
+      paragraphs: [this.createParagraph(el, this.getDecorationPieces(el))],
     };
+  }
+
+  /**
+   * Üstbilgi/altbilgi için metin parçaları: alt ağaçtaki tüm parçalar, ancak
+   * iç içe tablolardakiler hariç (antet tablosu ayrı gövde tablosudur).
+   */
+  private getDecorationPieces(el: HTMLElement): TextPiece[] {
+    return this.getPiecesForElement(el, this.allPieces).filter((piece) => {
+      let current: HTMLElement | null = piece.ownerElement;
+      while (current && current !== el) {
+        if (current.tagName?.toLowerCase() === 'table') return false;
+        current = current.parentNode;
+      }
+      return true;
+    });
+  }
+
+  /** Element üstbilgi/altbilgi içinde mi? (kendisi hariç atalarına bakar) */
+  private isInsideDecoration(el: HTMLElement): boolean {
+    let current: HTMLElement | null = el.parentNode;
+    while (current) {
+      const tag = current.tagName?.toLowerCase();
+      if (tag === 'header' || tag === 'footer') return true;
+      current = current.parentNode;
+    }
+    return false;
   }
 
   // ==================== YARDIMCI METODLAR ====================
