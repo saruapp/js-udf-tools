@@ -1,3 +1,9 @@
+## 0.8.5 (2026-12-19)
+
+- **Test altyapısı:** Jest `testTimeout` 30 sn'ye çıkarıldı (CI Node 18'de ilk
+  gerçek DOCX testi 5 sn'yi aşabiliyordu). 0.8.4 lint düzeltmesi ve 0.8.3
+  tarayıcı DOCX `Blob` desteği dahil.
+
 ## 0.8.4 (2026-12-19)
 
 - **Lint düzeltmesi:** `editor-html.ts#isAllowedImageSource` prettier biçimi
