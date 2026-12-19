@@ -1,3 +1,9 @@
+## 0.8.4 (2026-12-19)
+
+- **Lint düzeltmesi:** `editor-html.ts#isAllowedImageSource` prettier biçimi
+  düzeltildi (yayın CI `lint` kapısı). 0.8.3'teki tarayıcı DOCX `Blob` çıktısı
+  desteği ve 0.8.2'deki güvenli `sanitizeEditorHtml` dahil.
+
 ## 0.8.3 (2026-12-19)
 
 - **`renderHtmlToDocx` tarayıcı uyumu (SPEC §13.4):** `@turbodocx/html-to-docx`

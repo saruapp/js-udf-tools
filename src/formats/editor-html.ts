@@ -194,9 +194,7 @@ function filterStyle(value: string): string | undefined {
 }
 
 function isAllowedImageSource(value: string): boolean {
-  return /^data:image\/[a-z0-9.+-]+(?:;[^"'<>\s]+)?(?:;base64)?,[^"'<>\s]*$/i.test(
-    value.trim(),
-  );
+  return /^data:image\/[a-z0-9.+-]+(?:;[^"'<>\s]+)?(?:;base64)?,[^"'<>\s]*$/i.test(value.trim());
 }
 
 function sanitizeAttributes(
