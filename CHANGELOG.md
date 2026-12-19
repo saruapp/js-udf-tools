@@ -1,3 +1,15 @@
+## 0.8.2 (2026-12-19)
+
+- **Güvenlik: `sanitizeEditorHtml` (SPEC 9.65):** regex tabanlı temizleyici
+  `sanitize-html` izinli listesiyle değiştirildi. İzinli etiketler editörün
+  ürettikleriyle sınırlı (p, span, strong, em, u, br, tablo/liste, h1–h6,
+  yalnız `data:image/...` kaynaklı img, `#...` bağlantısı, sayfa sarmalayıcı
+  section/div/header/footer); `script`, `iframe`, `object`, `embed`, `svg`,
+  `math`, `base`, `form`, `input`, `link`, `meta`, `style`, tüm `on*`
+  öznitelikleri, `javascript:`/`vbscript:` adresleri ve `data:` dışı img
+  kaynakları atılır. Sınıf ve stil değerleri editör allowlist'ine göre
+  filtrelenir. MIT lisansı korunur.
+
 ## 0.8.1 (2026-12-16)
 
 - **`editorA4Css` sınıf paritesi:** editör/export CSS'ine `.bold`, `.italic`,

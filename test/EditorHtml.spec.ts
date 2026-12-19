@@ -64,13 +64,65 @@ describe('sanitizeEditorHtml', () => {
       "<img src='http://evil/x.png'><a href='#bolum'>git</a>",
     );
     expect(cleaned).toContain('src="#"');
-    expect(cleaned).toContain("href='#bolum'");
+    // sanitize-html öznitelikleri çift tırnakla normalleştirir.
+    expect(cleaned).toMatch(/href=["']#bolum["']/);
   });
 
   it('sonraki etiketleri yutmadan yalnız hedef etiketi kaldırır', () => {
     expect(sanitizeEditorHtml('<link rel="stylesheet"><p>Sonraki</p>')).toBe(
       '<p>Sonraki</p>',
     );
+  });
+
+  it('izinli liste saldırı girdilerini temizler (SPEC 9.65)', () => {
+    const payloads = [
+      '<img src=x onerror=a()>',
+      '<img/src=x/onerror=a()>',
+      '<svg onload=a()>',
+      '<a href="javascript:a()">x</a>',
+      '<base href=//kotu>',
+      '<ScRiPt>alert(1)</ScRiPt><IMG SRC="x" ONERROR="a()">',
+      '<iframe src="http://kotu"></iframe>',
+      '<math><mtext>kotu</mtext></math>',
+      '<form action="/x"><input name="a"></form>',
+      '<p style="background:url(http://kotu/x)">x</p>',
+      '<a href="vbscript:msgbox(1)">x</a>',
+      '<img src="data:text/html;base64,AAA">',
+    ];
+    for (const payload of payloads) {
+      const cleaned = sanitizeEditorHtml(payload);
+      expect(cleaned).not.toMatch(/<script/i);
+      expect(cleaned).not.toMatch(/\son[a-z]+\s*=/i);
+      expect(cleaned).not.toContain('javascript:');
+      expect(cleaned).not.toContain('vbscript:');
+      expect(cleaned).not.toMatch(/<(svg|math|base|form|input|iframe)/i);
+      expect(cleaned).not.toContain('kotu');
+    }
+
+    // data: görsel korunur, # bağlantısı korunur, uzak img src # olur.
+    const data = sanitizeEditorHtml(
+      '<p class="body" style="font-weight:bold">Metin</p>' +
+        '<img src="data:image/png;base64,AAA" />' +
+        '<a href="#bolum">git</a>',
+    );
+    expect(data).toContain('class="body"');
+    expect(data).toContain('style="font-weight:bold"');
+    expect(data).toContain('data:image/png;base64,AAA');
+    expect(data).toContain('href="#bolum"');
+    expect(sanitizeEditorHtml('<img src="x">')).toContain('src="#"');
+  });
+
+  it('editör sayfa ve tab sınıflarını korur', () => {
+    const cleaned = sanitizeEditorHtml(
+      '<section data-page="true" class="uyap-page" style="page-break-after: always;">' +
+        '<p style="tab-stops:36pt 105pt" data-tab-stops="36pt 105pt">Ad:<span class="udf-tab">\t</span></p>' +
+        '</section>',
+    );
+    expect(cleaned).toContain('data-page="true"');
+    expect(cleaned).toContain('class="uyap-page"');
+    expect(cleaned).toContain('page-break-after: always');
+    expect(cleaned).toContain('tab-stops:36pt 105pt');
+    expect(cleaned).toContain('class="udf-tab"');
   });
 });
 

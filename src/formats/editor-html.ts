@@ -1,3 +1,4 @@
+import sanitizeHtml from 'sanitize-html';
 import { wrapA4Html, type DocumentSpacingOptions } from '../utils/wrap-a4';
 import { DEFAULT_A4_MARGINS, type CmMargins } from './margins';
 
@@ -11,17 +12,269 @@ import { DEFAULT_A4_MARGINS, type CmMargins } from './margins';
  */
 
 /**
+ * Editör çıktısının izinli etiketleri (SPEC 9.65).
+ *
+ * `section`/`div`/`header`/`footer` editörün A4 sayfa sarmalayıcılarıdır
+ * (`data-page`, `page-break-after`); `s/strike/del/sub/sup` editörün biçim
+ * işaretleridir. Betik/çerçeve/medya gömme etiketleri kesinlikle dışarıdadır.
+ */
+const ALLOWED_TAGS = [
+  'p',
+  'span',
+  'strong',
+  'em',
+  'u',
+  's',
+  'strike',
+  'del',
+  'sub',
+  'sup',
+  'br',
+  'table',
+  'tbody',
+  'thead',
+  'tr',
+  'td',
+  'th',
+  'ol',
+  'ul',
+  'li',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'img',
+  'a',
+  'section',
+  'div',
+  'header',
+  'footer',
+];
+
+/** İçeriğiyle birlikte atılan tehlikeli kapsayıcılar. */
+const NON_TEXT_TAGS = [
+  'script',
+  'style',
+  'iframe',
+  'object',
+  'embed',
+  'svg',
+  'math',
+  'base',
+  'form',
+  'input',
+  'link',
+  'meta',
+  'textarea',
+  'select',
+  'option',
+  'button',
+  'noscript',
+  'template',
+];
+
+/** Editörün kullandığı CSS sınıfları (editorA4Css + sayfa/tab sınıfları). */
+const ALLOWED_CLASSES = new Set([
+  'title',
+  'center',
+  'center-bold',
+  'label',
+  'info',
+  'party',
+  'meta',
+  'signature',
+  'signature-block',
+  'section',
+  'section-title',
+  'subheading',
+  'gap',
+  'bold',
+  'italic',
+  'bold-italic',
+  'underline',
+  'item',
+  'body',
+  'body-bold',
+  'body-bold-italic',
+  'right',
+  'right-bold',
+  'small',
+  'small-bold',
+  'kvkk-title',
+  'kvkk',
+  'blank-line',
+  'blank',
+  'article',
+  'article-flush',
+  'due-line',
+  'sign-line',
+  'uyap-page',
+  'uyap-template',
+  'udf-tab',
+  'page-break',
+]);
+
+const ALLOWED_STYLE_PROPERTIES = new Set([
+  'tab-stops',
+  'font-weight',
+  'font-style',
+  'font-size',
+  'font-family',
+  'text-decoration',
+  'text-decoration-line',
+  'text-align',
+  'text-indent',
+  'line-height',
+  'letter-spacing',
+  'white-space',
+  'color',
+  'background',
+  'background-color',
+  'margin',
+  'margin-top',
+  'margin-right',
+  'margin-bottom',
+  'margin-left',
+  'padding',
+  'padding-top',
+  'padding-right',
+  'padding-bottom',
+  'padding-left',
+  'width',
+  'height',
+  'min-width',
+  'min-height',
+  'max-width',
+  'max-height',
+  'border',
+  'border-top',
+  'border-right',
+  'border-bottom',
+  'border-left',
+  'border-color',
+  'border-style',
+  'border-width',
+  'border-collapse',
+  'vertical-align',
+  'display',
+  'page-break-before',
+  'page-break-after',
+  'break-before',
+  'break-after',
+]);
+
+const DANGEROUS_STYLE_VALUE =
+  /url\s*\(|expression\s*\(|@import|javascript\s*:|vbscript\s*:|-moz-binding|behavior\s*:/i;
+
+function filterClasses(value: string): string | undefined {
+  const kept = value
+    .split(/\s+/)
+    .map((item) => item.trim())
+    .filter((item) => item && ALLOWED_CLASSES.has(item));
+  return kept.length > 0 ? [...new Set(kept)].join(' ') : undefined;
+}
+
+function filterStyle(value: string): string | undefined {
+  const kept: string[] = [];
+  for (const declaration of value.split(';')) {
+    const trimmed = declaration.trim();
+    if (!trimmed) continue;
+    const colon = trimmed.indexOf(':');
+    if (colon <= 0) continue;
+    const property = trimmed.slice(0, colon).trim().toLowerCase();
+    const cssValue = trimmed.slice(colon + 1).trim();
+    if (!ALLOWED_STYLE_PROPERTIES.has(property)) continue;
+    if (!cssValue || DANGEROUS_STYLE_VALUE.test(cssValue)) continue;
+    if (/[<>"']/.test(cssValue)) continue;
+    kept.push(trimmed);
+  }
+  return kept.length > 0 ? kept.join('; ') : undefined;
+}
+
+function isAllowedImageSource(value: string): boolean {
+  return /^data:image\/[a-z0-9.+-]+(?:;[^"'<>\s]+)?(?:;base64)?,[^"'<>\s]*$/i.test(
+    value.trim(),
+  );
+}
+
+function sanitizeAttributes(
+  tagName: string,
+  attribs: Record<string, string>,
+): { tagName: string; attribs: Record<string, string> } {
+  const tag = tagName.toLowerCase();
+  const clean: Record<string, string> = {};
+  for (const [rawKey, rawValue] of Object.entries(attribs)) {
+    const key = rawKey.toLowerCase();
+    if (key.startsWith('on')) continue;
+    const value = typeof rawValue === 'string' ? rawValue : String(rawValue ?? '');
+    if (key === 'class') {
+      const classes = filterClasses(value);
+      if (classes) clean.class = classes;
+      continue;
+    }
+    if (key === 'style') {
+      const style = filterStyle(value);
+      if (style) clean.style = style;
+      continue;
+    }
+    if (tag === 'img' && key === 'src') {
+      clean.src = isAllowedImageSource(value) ? value.trim() : '#';
+      continue;
+    }
+    if (tag === 'a' && key === 'href') {
+      const href = value.trim();
+      clean.href = href.startsWith('#') ? href : '#';
+      continue;
+    }
+    clean[key] = value;
+  }
+  return { tagName, attribs: clean };
+}
+
+/**
  * GÜVENLİK: kullanıcı HTML'i Chromium'a (PDF), html-to-docx'e (DOCX) ve
- * js-udf-tools'a verilir. Betik/iframe/nesne ve uzak kaynaklar (SSRF)
- * temizlenir; yalnız gömülü `data:` görselleri ve satır içi stiller kalır.
+ * js-udf-tools'a verilir. Regex değil, `sanitize-html` izinli listesiyle
+ * temizlik: betik/iframe/nesne/svg/math/base/form/input/link/meta/style ve
+ * tüm `on*` olay öznitelikleri, `javascript:`/`vbscript:` adresleri atılır;
+ * `img` yalnız `data:image/...` kaynağıyla kalır (uzak kaynak `#`'e düşer),
+ * bağlantılar yalnız `#...` olabilir. Editörün sınıf/stil değerleri
+ * allowlist'e göre filtrelenir.
  */
 export function sanitizeEditorHtml(html: string): string {
-  return html
-    .replace(/<(script|style|iframe|object|embed)\b[\s\S]*?<\/\1\s*>/gi, '')
-    .replace(/<(script|style|iframe|object|embed|link|meta)\b[^>]*>/gi, '')
-    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/(src|href)\s*=\s*(["'])\s*(?!data:|#)[^"']*\2/gi, '$1="#"')
-    .replace(/javascript:/gi, '');
+  return sanitizeHtml(html, {
+    allowedTags: ALLOWED_TAGS,
+    nonTextTags: NON_TEXT_TAGS,
+    disallowedTagsMode: 'discard',
+    allowedAttributes: {
+      '*': ['class', 'style', 'title'],
+      a: ['href', 'target', 'rel', 'title'],
+      img: ['src', 'alt', 'width', 'height'],
+      td: ['colspan', 'rowspan'],
+      th: ['colspan', 'rowspan'],
+      ol: ['start'],
+      table: ['border', 'cellpadding', 'cellspacing'],
+      p: ['data-tab-stops'],
+      h1: ['data-tab-stops'],
+      h2: ['data-tab-stops'],
+      h3: ['data-tab-stops'],
+      h4: ['data-tab-stops'],
+      h5: ['data-tab-stops'],
+      h6: ['data-tab-stops'],
+      section: ['data-page'],
+      div: ['data-page-break'],
+    },
+    allowedSchemes: ['data'],
+    allowedSchemesByTag: { img: ['data'], a: [] },
+    allowProtocolRelative: false,
+    // Stil allowlist'i transformTags içinde satır bazında filtrelenir;
+    // postcss'in yeniden biçimlendirmesi editör stilini bozmasın.
+    parseStyleAttributes: false,
+    transformTags: {
+      '*': (tagName, attribs) => sanitizeAttributes(tagName, attribs),
+    },
+  });
 }
 
 /**
