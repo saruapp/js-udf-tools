@@ -1,3 +1,10 @@
+## 0.8.3 (2026-12-19)
+
+- **`renderHtmlToDocx` tarayıcı uyumu (SPEC §13.4):** `@turbodocx/html-to-docx`
+  tarayıcı derlemesi `Blob` döndürdüğünde `toBytes` artık `Blob` (ve
+  `ArrayBufferView`) çıktısını `Uint8Array`'e çevirir; web portal lokal DOCX
+  üretimi çalışır. Node davranışı değişmez.
+
 ## 0.8.2 (2026-12-19)
 
 - **Güvenlik: `sanitizeEditorHtml` (SPEC 9.65):** regex tabanlı temizleyici

@@ -66,7 +66,7 @@ export async function renderHtmlToDocx(
     // Görseller data-URI olarak gelir; uzak kaynak indirilmez (SSRF yok).
     imageProcessing: { maxRetries: 0 },
   });
-  return applyTabStopMarkers(toBytes(result));
+  return applyTabStopMarkers(await toBytes(result));
 }
 
 /** `@turbodocx/html-to-docx`'i yükler (opsiyonel bağımlılık). */
@@ -119,8 +119,16 @@ function legacyBreaks(html: string): string {
     .replace(/break-before\s*:\s*page/gi, 'page-break-before: always');
 }
 
-function toBytes(result: unknown): Uint8Array {
+async function toBytes(result: unknown): Promise<Uint8Array> {
   if (result instanceof Uint8Array) return result;
   if (result instanceof ArrayBuffer) return new Uint8Array(result);
+  // Tarayıcı derlemesi (`@turbodocx/html-to-docx` browser) Blob döndürebilir.
+  if (typeof Blob !== 'undefined' && result instanceof Blob) {
+    return new Uint8Array(await result.arrayBuffer());
+  }
+  if (ArrayBuffer.isView(result)) {
+    const view = result;
+    return new Uint8Array(view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength));
+  }
   throw new Error('Beklenmeyen DOCX çıktısı (Blob/bilinmeyen)');
 }
