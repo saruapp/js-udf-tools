@@ -1,3 +1,10 @@
+## 0.8.6 (2026-12-19)
+
+- **Bağımlılık sabitleme:** `sanitize-html` tam `2.17.0`'a sabitlendi. Temiz
+  CI kurulumunda `^2.17.0` → `2.19.0` çekiliyor; 2.19'un ESM-only
+  `htmlparser2@12` bağımlılığı Jest CJS testlerini kırıyordu (`EditorHtml` /
+  `BrowserFileSystem`). 0.8.5 test timeout'u ve 0.8.3–0.8.4 düzeltmeleri dahil.
+
 ## 0.8.5 (2026-12-19)
 
 - **Test altyapısı:** Jest `testTimeout` 30 sn'ye çıkarıldı (CI Node 18'de ilk

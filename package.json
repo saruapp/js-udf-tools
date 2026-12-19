@@ -1,6 +1,6 @@
 {
   "name": "js-udf-tools",
-  "version": "0.8.5",
+  "version": "0.8.6",
   "description": "HTML to UYAP UDF (Ulusal Yargı Ağı Projesi Doküman Formatı) converter library for Node.js and React Native",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
@@ -56,7 +56,7 @@
   "dependencies": {
     "jszip": "^3.10.1",
     "node-html-parser": "^6.1.0",
-    "sanitize-html": "^2.17.0",
+    "sanitize-html": "2.17.0",
     "xmlbuilder2": "^3.1.1"
   },
   "peerDependencies": {
