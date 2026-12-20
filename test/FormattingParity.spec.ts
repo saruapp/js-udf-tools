@@ -245,4 +245,38 @@ describe('UDF biçim paritesi', () => {
       ]),
     );
   });
+
+  /**
+   * Run bazlı `size`/`foreground` (ör. UDF'de `EMRE TAŞ'ın`: size=10,
+   * foreground=-13421773 → #333333) HTML → UDF → HTML turunda korunur; çevre
+   * metin paragrafın 12pt varsayılanında kalır.
+   */
+  it('satır içi font-size ve rengi UDF’e yazar ve HTML’e geri taşır', async () => {
+    const { xml, bytes } = await convert(
+      '<p>yetkili <span style="font-size:10pt;color:#333333">EMRE TAŞ\'ın</span> güncel</p>',
+    );
+    expect(xml).toMatch(/size="10"/);
+    expect(xml).toMatch(/foreground="-13421773"/);
+
+    const doc = await parseUdf(bytes);
+    const paragraph = doc.elements.find((element) => element.type === 'paragraph');
+    if (!paragraph || paragraph.type !== 'paragraph') throw new Error('paragraph yok');
+    const runs = paragraph.contents.map((content) => ({
+      text: doc.content.slice(content.startOffset, content.startOffset + content.length),
+      size: content.size,
+      foreground: content.foreground,
+    }));
+    expect(runs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ text: "EMRE TAŞ'ın", size: 10, foreground: -13421773 }),
+        expect.objectContaining({ text: 'yetkili ', size: 12, foreground: undefined }),
+      ]),
+    );
+
+    const html = renderUdfHtml(doc, { layout: 'flow' });
+    expect(html).toContain(
+      `<span style="font-family:'Times New Roman';font-size:10pt;color:#333333">EMRE TAŞ&#39;ın</span>`,
+    );
+    expect(html).toContain(`font-size:12pt">yetkili </span>`);
+  });
 });

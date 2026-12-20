@@ -147,6 +147,44 @@ describe('renderUdfHtml', () => {
     expect(html).toContain('color:#000000');
   });
 
+  it('keeps per-run font size and foreground over the paragraph style', () => {
+    const html = renderUdfHtml(
+      doc({
+        content: "yetkili EMRE TAŞ'ın güncel\n",
+        styles: [
+          {
+            name: 'hvl-default',
+            family: 'Times New Roman',
+            size: 12,
+            foreground: -16777216,
+          },
+        ],
+        elements: [
+          {
+            type: 'paragraph',
+            alignment: 0,
+            style: 'hvl-default',
+            contents: [
+              { startOffset: 0, length: 8 },
+              { startOffset: 8, length: 11, size: 10, foreground: -13421773 },
+              { startOffset: 19, length: 7 },
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(html).toContain(
+      `<span style="font-family:'Times New Roman';font-size:12pt;color:#000000">yetkili </span>`,
+    );
+    expect(html).toContain(
+      `<span style="font-family:'Times New Roman';font-size:10pt;color:#333333">EMRE TAŞ&#39;ın</span>`,
+    );
+    expect(html).toContain(
+      `<span style="font-family:'Times New Roman';font-size:12pt;color:#000000"> güncel</span>`,
+    );
+  });
+
   it('renders bullets, tabs, page breaks, header/footer and images', () => {
     const html = renderUdfHtml(
       doc({

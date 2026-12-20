@@ -23,7 +23,7 @@ function paragraphTexts(
 describe('header/footer nested blocks', () => {
   it('keeps <header><p>/<footer><p> text in header/footer, not in body', async () => {
     const bytes = await convertHtmlToUdfBytes(
-      '<header><p>ÜST BİLGİ</p></header><p>Gövde metni</p><footer><p>www.Saruapp.tech</p></footer>',
+      '<header><p>ÜST BİLGİ</p></header><p>Gövde metni</p><footer><p><a href="https://saruapp.tech/mediation">SARU Arabuluculuk</a></p></footer>',
     );
     const doc = await parseUdf(bytes);
     const header = doc.elements.find((item) => item.type === 'header') as
@@ -38,7 +38,7 @@ describe('header/footer nested blocks', () => {
       'ÜST BİLGİ',
     );
     expect(paragraphTexts(doc.content, footer!.paragraphs)).toContain(
-      'www.Saruapp.tech',
+      'SARU Arabuluculuk',
     );
 
     const bodyText = doc.elements
@@ -58,7 +58,7 @@ describe('header/footer nested blocks', () => {
       .join('\n');
     expect(bodyText).toContain('Gövde metni');
     expect(bodyText).not.toContain('ÜST BİLGİ');
-    expect(bodyText).not.toContain('www.Saruapp.tech');
+    expect(bodyText).not.toContain('SARU Arabuluculuk');
   });
 
   it('keeps letterhead table (<header><table>) as a body table', async () => {
