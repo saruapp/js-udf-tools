@@ -1,3 +1,7 @@
+## 0.8.7 (2026-12-20)
+
+- **Test:** Run bazlı `font-size`/`foreground` (HTML ↔ UDF) parite testleri ve başlık/alt bilgi fixture güncellemesi. Çalışma zamanı değişikliği yoktur; 0.8.6'daki `sanitize-html` pin ve önceki düzeltmeler dahildir.
+
 ## 0.8.6 (2026-12-19)
 
 - **Bağımlılık sabitleme:** `sanitize-html` tam `2.17.0`'a sabitlendi. Temiz
