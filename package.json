@@ -66,6 +66,9 @@
     "pdfjs-dist": ">=3.11",
     "tesseract.js": ">=5"
   },
+  "optionalDependencies": {
+    "@turbodocx/html-to-docx": "^1.24.0"
+  },
   "peerDependenciesMeta": {
     "expo-file-system": {
       "optional": true
