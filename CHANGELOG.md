@@ -2,6 +2,11 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.11.1] — 2026-12-21
+
+### Değişenler
+- CJS çıktıda isteğe bağlı peer (pkijs/asn1js) yüklemesi require() ile yapılır; Jest/CommonJS ortamlarında /signature girişi çalışır.
+
 ## [0.11.0] — 2026-12-21
 
 ### Değişenler
@@ -294,3 +299,4 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.10.2]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.10.2
 [0.10.3]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.10.3
 [0.11.0]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.11.0
+[0.11.1]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.11.1
