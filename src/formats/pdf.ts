@@ -16,8 +16,8 @@ import { PdfParseError, PdfUnavailableError } from './pdf-errors';
  *   `constructPath` + `stroke` ile çizilmiş yatay segmentler (`|y1−y2| ≤ 1 pt`,
  *   uzunluk `≥ 0.3 × sayfa genişliği`, `y ≤ 0.15 × sayfa yüksekliği`) taranır;
  *   kriteri sağlayanların en üstteki (`max y`) seçilir. `baseline y < ruleY + 2`
- *   olan metin satırları gövdeden çıkarılıp sayfa sonuna
- *   `<footer data-page-number-spec="BSP32_2088">` yazılır (sol hizalı, aralık/tab
+ *   olan metin satırları gövdeden çıkarılıp sayfa parçalarının sonuna (gömülü
+ *   görsellerden sonra) `<footer data-page-number-spec="BSP32_2088">` yazılır (sol hizalı, aralık/tab
  *   sentezi dışı). Kural yoksa footer üretilmez. `OPS`/`getOperatorList`
  *   yoksa veya hata verirse tespit sessizce atlanır (fail-soft).
  * - **Hizalama (footer sonrası gövde geometrisi):** `leftEdge` = min `x`,
@@ -25,8 +25,10 @@ import { PdfParseError, PdfUnavailableError } from './pdf-errors';
  *   center (`width < 0.8×content` ve merkez farkı `≤ 6 pt`), right
  *   (`rightEdge−lineRight ≤ 4 pt`, `lineLeft−leftEdge > 12 pt` ve sonraki satır
  *   `leftEdge`'de kontinüasyon değil), justify (iki kenar `±4 pt`, `width ≥
- *   0.6×content`), aksi halde left. `contentWidth < 50 pt` veya tek gövde satırı
- *   → tüm satırlar left. → CSS `text-align`.
+ *   0.6×content`), aksi halde left. Center adayı, hem önceki hem sonraki
+ *   kontinüasyonuyla ±6 pt aynı sol kenarı paylaşıyorsa (indentli blok iç satırı)
+ *   center sayılmaz. `contentWidth < 50 pt` veya tek gövde satırı → tüm satırlar
+ *   left. → CSS `text-align`.
  * - **Satır/paragraf aralığı:** sayfa adımı `step` = ardışık gövde satırı
  *   `dy`'lerinin medyanı (`0 < dy ≤ 2.5×font boyutu`; aday yoksa
  *   `max font boyutu × 1.2`). `dy ≤ 1.6×step` kontinüasyon, `>` paragraf kırılması.
@@ -163,6 +165,7 @@ export async function pdfToUdf(
 
       const pageBreak = index > 1 && options.pageBreaks !== false;
       const hasTextLayer = extracted.body.length > 0 || extracted.footer.length > 0;
+      let footerHtml = '';
       if (!hasTextLayer && options.ocr && rasterizer) {
         const ocrLines = splitLines(await ocrPage(page, rasterizer, options.ocr));
         ocrLines.forEach((line, lineIndex) => {
@@ -195,11 +198,9 @@ export async function pdfToUdf(
           parts.push(`<p${style}>${line.html}</p>`);
         });
         if (extracted.footer.length > 0) {
-          parts.push(
-            `<footer data-page-number-spec="${DEFAULT_FOOTER_PAGE_NUMBER_SPEC}">${extracted.footer
-              .map((line) => `<p>${line.html}</p>`)
-              .join('')}</footer>`,
-          );
+          footerHtml = `<footer data-page-number-spec="${DEFAULT_FOOTER_PAGE_NUMBER_SPEC}">${extracted.footer
+            .map((line) => `<p>${line.html}</p>`)
+            .join('')}</footer>`;
         }
       }
 
@@ -208,6 +209,8 @@ export async function pdfToUdf(
           parts.push(`<img src="${await rasterizer.imageToDataUrl(image)}">`);
         }
       }
+      // SPEC §9.4: footer sayfa parçalarının en sonuna (görsellerden sonra) yazılır.
+      if (footerHtml) parts.push(footerHtml);
       page.cleanup?.();
     }
 
@@ -264,6 +267,8 @@ const TAB_COLUMN_TOLERANCE = 3;
 const DEFAULT_FOOTER_PAGE_NUMBER_SPEC = 'BSP32_2088';
 
 const ALIGN_CENTER_TOLERANCE_PT = 6;
+/** Center adayının önceki/sonraki kontinüasyonla aynı sol kenarı paylaşma toleransı (pt). */
+const ALIGN_CENTER_LEFT_EDGE_TOLERANCE_PT = 6;
 const ALIGN_EDGE_TOLERANCE_PT = 4;
 const ALIGN_RIGHT_MIN_OFFSET_PT = 12;
 const ALIGN_CENTER_MAX_WIDTH_RATIO = 0.8;
@@ -584,13 +589,25 @@ function computeAlignments(lines: PdfLine[], step: number): number[] {
   return lines.map((line, index) => {
     const width = line.right - line.left;
     const centerDiff = Math.abs((line.left + line.right) / 2 - centerX);
+    const prev = lines[index - 1];
+    const next = lines[index + 1];
+    // İndentli gövde bloğunun iç satırı: hem önceki hem sonraki kontinüasyon
+    // aynı sol kenarı paylaşıyorsa geometrik merkez tesadüftür → center değil.
+    const sharesLeftWithPrev =
+      prev !== undefined &&
+      isContinuationPair(lines, index - 1, step) &&
+      Math.abs(prev.left - line.left) <= ALIGN_CENTER_LEFT_EDGE_TOLERANCE_PT;
+    const sharesLeftWithNext =
+      next !== undefined &&
+      isContinuationPair(lines, index, step) &&
+      Math.abs(next.left - line.left) <= ALIGN_CENTER_LEFT_EDGE_TOLERANCE_PT;
     if (
       width < ALIGN_CENTER_MAX_WIDTH_RATIO * contentWidth &&
-      centerDiff <= ALIGN_CENTER_TOLERANCE_PT
+      centerDiff <= ALIGN_CENTER_TOLERANCE_PT &&
+      !(sharesLeftWithPrev && sharesLeftWithNext)
     ) {
       return 1;
     }
-    const next = lines[index + 1];
     const nextIsContinuation =
       next !== undefined &&
       isContinuationPair(lines, index, step) &&

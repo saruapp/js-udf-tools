@@ -180,6 +180,33 @@ describe('pdfToUdf — paragraf hizalama sentezi (SPEC §9.2)', () => {
     expect(paragraphs.map((paragraph) => paragraph.alignment)).toEqual([0, 0]);
   });
 
+  it('indentli bloğun iç satırını center saymaz (sol kenar ortaklığı koruması)', async () => {
+    const titleText = 'BASLIK';
+    const longText = 'Uzun govde satiri iki kenara yapisik uzun metin';
+    const bytes = await drawStyledPdf((page, font) => {
+      const size = 11;
+      const leftX = 57;
+      const longWidth = font.widthOfTextAtSize(longText, size);
+      const contentCenter = leftX + longWidth / 2;
+      const titleWidth = font.widthOfTextAtSize(titleText, size);
+      const titleX = contentCenter - titleWidth / 2;
+      page.drawText(longText, { x: leftX, y: 780, size, font });
+      // Ortalanmış başlık: önceki satırla sol kenarı ortak değil → center kalır.
+      page.drawText(titleText, { x: titleX, y: 765, size, font });
+      // İç satır: hem önceki hem sonraki kontinüasyonla aynı sol kenar (3/1 pt),
+      // geometrik merkez içerik merkezine 3 pt yakın → yine de sol.
+      page.drawText(titleText, { x: titleX + 3, y: 750, size, font });
+      page.drawText(titleText, { x: titleX + 4, y: 735, size, font });
+      page.drawText(longText, { x: leftX, y: 720, size, font });
+    });
+
+    const parsed = await parsePdf(bytes);
+    const paragraphs = bodyParagraphs(parsed);
+    expect(paragraphs).toHaveLength(5);
+    expect(paragraphs[1].alignment).toBe(1);
+    expect(paragraphs[2].alignment).toBe(0);
+  });
+
   it('tek gövde satırlı sayfada hizalama sol kalır', async () => {
     const bytes = await drawStyledPdf((page, font) => {
       page.drawText('Tek satir', { x: 200, y: 500, size: 11, font });
@@ -315,6 +342,37 @@ describe('pdfToUdf — alt bilgi çizgisi (SPEC §9.4)', () => {
     expect((await parsePdf(upper)).elements.some((element) => element.type === 'footer')).toBe(
       false,
     );
+  });
+
+  it('footer sayfa parçalarının sonuna (görsellerden sonra) yazılır', async () => {
+    const document = await PDFDocument.create();
+    const font = await document.embedFont(StandardFonts.Helvetica);
+    const page = document.addPage([595, 842]);
+    const image = await document.embedPng(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    );
+    page.drawText('Govde', { x: 57, y: 780, size: 11, font });
+    page.drawImage(image, { x: 57, y: 500, width: 10, height: 10 });
+    page.drawLine({ start: { x: 57, y: 60 }, end: { x: 538, y: 60 }, thickness: 0.5 });
+    page.drawText('Alt bilgi', { x: 57, y: 30, size: 7, font });
+    const bytes = await document.save();
+
+    const parsed = await parseUdf(
+      await pdfToUdf(bytes, {
+        pdfjs,
+        rasterizer: {
+          imageToDataUrl: async () => 'data:image/png;base64,SU1H',
+          pageToDataUrl: async () => 'data:image/png;base64,UE5H',
+        },
+      }),
+    );
+    const footerIndex = parsed.elements.findIndex((element) => element.type === 'footer');
+    const imageIndex = parsed.elements.findIndex(
+      (element) => 'image' in element && Boolean(element.image),
+    );
+    expect(imageIndex).toBeGreaterThan(-1);
+    expect(footerIndex).toBeGreaterThan(-1);
+    expect(footerIndex).toBeGreaterThan(imageIndex);
   });
 
   it('getOperatorList hata verirse çizgi tespiti atlanır, metin dönüşümü sürer', async () => {

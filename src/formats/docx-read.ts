@@ -17,9 +17,13 @@ import type { CmMargins } from './margins';
  * **`w:pBdr` (SPEC §9.5):** `w:pBdr/w:bottom` (`val` `none`/`nil` değil) alt
  * kenarlığı taşıyan **son anlamlı paragraf** `<p>` yerine
  * `<footer data-page-number-spec="BSP32_2088">…</footer>` olarak yazılır
- * (yalnız çizgi paragrafıysa boş footer). Sondaki boş paragraflar footer'dan
- * sonra boş `<p>` üretmez. Gövde ortasındaki `w:pBdr`'lar ve
- * `top`/`left`/`right` kenarlıkları yok sayılır.
+ * (yalnız çizgi paragrafıysa footer paragrafı HTML→UDF köprüsü metinsiz footer'ı
+ * atlamadığı için sıfır genişlikli boşluk `U+200B` ile temsil edilir). Aday
+ * yalnız gövdenin **doğrudan `w:p` çocukları** arasından seçilir: sondan geriye
+ * boş paragraflar ve `w:sectPr` atlanır; `w:tbl`/`w:sdt` gibi bir yapıya
+ * rastlanırsa aday aranmaz; iç içe `w:sdt` içeriği footer üretmez. Sondaki boş
+ * paragraflar footer'dan sonra boş `<p>` üretmez. Gövde ortasındaki `w:pBdr`'lar
+ * ve `top`/`left`/`right` kenarlıkları yok sayılır.
  *
  * Yalnız `jszip` + `xmlbuilder2` kullanır (ikisi de bağımlılık; tarayıcıda da
  * çalışır). Zorunlu bir peer bağımlılık yoktur.
@@ -808,6 +812,7 @@ function renderBodyChildren(
   body: XmlNode,
   ctx: RenderContext,
   marginsOut: { value?: CmMargins },
+  allowFooter = true,
 ): string {
   let html = '';
   let openList: { type: 'ul' | 'ol'; numId: number } | null = null;
@@ -819,7 +824,7 @@ function renderBodyChildren(
   };
 
   const children = elementChildren(body);
-  const footerIndex = footerParagraphIndex(body, ctx, children);
+  const footerIndex = allowFooter ? footerParagraphIndex(body, ctx, children) : null;
   for (let index = 0; index < children.length; index += 1) {
     const child = children[index];
     const name = localName(child.nodeName);
@@ -854,7 +859,8 @@ function renderBodyChildren(
     } else if (name === 'sdt' || name === 'sdtContent') {
       closeList();
       const content = name === 'sdt' ? firstNamed(child, 'sdtContent') : child;
-      if (content) html += renderBodyChildren(content, ctx, marginsOut);
+      // İç içe `sdt` belge sonu sayılmaz → footer adayı aranmaz (SPEC §9.5).
+      if (content) html += renderBodyChildren(content, ctx, marginsOut, false);
     }
   }
   closeList();

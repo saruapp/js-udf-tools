@@ -263,6 +263,27 @@ describe('w:pBdr alt kenarlık → footer (SPEC §9.5)', () => {
     expect(footer.pageNumberSpec).toBe('BSP32_2088');
   });
 
+  it('iç içe w:sdt içeriği (belge ortası/sonu) footer üretmez', async () => {
+    const mid = await buildDocx({
+      document: docWith(
+        '<w:p><w:r><w:t>Once</w:t></w:r></w:p>' +
+          `<w:sdt><w:sdtContent><w:p>${bottomBorder}<w:r><w:t>Sdt ic</w:t></w:r></w:p></w:sdtContent></w:sdt>` +
+          '<w:p><w:r><w:t>Son</w:t></w:r></w:p>',
+      ),
+    });
+    expect(await docxToHtml(mid)).not.toContain('<footer');
+    const midParsed = await parseUdf(await docxToUdf(mid));
+    expect(midParsed.elements.some((element) => element.type === 'footer')).toBe(false);
+
+    const trailing = await buildDocx({
+      document: docWith(
+        '<w:p><w:r><w:t>Once</w:t></w:r></w:p>' +
+          `<w:sdt><w:sdtContent><w:p>${bottomBorder}<w:r><w:t>Sdt son</w:t></w:r></w:p></w:sdtContent></w:sdt>`,
+      ),
+    });
+    expect(await docxToHtml(trailing)).not.toContain('<footer');
+  });
+
   it('gövde ortası, top ve val=none kenarlıkları footer üretmez', async () => {
     const mid = await buildDocx({
       document: docWith(
