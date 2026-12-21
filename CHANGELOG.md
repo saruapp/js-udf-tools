@@ -2,6 +2,11 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.10.3] — 2026-12-21
+
+### Değişenler
+- Otomatik sürüm: js-udf-tools değişiklikleri
+
 ## [0.10.2] — 2026-12-21
 
 ### Değişenler
@@ -282,3 +287,4 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.10.0]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.10.0
 [0.10.1]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.10.1
 [0.10.2]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.10.2
+[0.10.3]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.10.3
