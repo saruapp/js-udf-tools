@@ -2,6 +2,11 @@
 
 - **Test:** Run bazlı `font-size`/`foreground` (HTML ↔ UDF) parite testleri ve başlık/alt bilgi fixture güncellemesi. Çalışma zamanı değişikliği yoktur; 0.8.6'daki `sanitize-html` pin ve önceki düzeltmeler dahildir.
 
+## [0.10.1] — 2026-12-21
+
+### Değişenler
+- İnceleme düzeltmeleri: center sol-kenar koruması (indentli blok iç satırı), footer görsellerden sonra, DOCX w:sdt footer guard
+
 ## [0.10.0] — 2026-12-21
 
 ### Değişenler
@@ -208,3 +213,4 @@
 [0.9.3]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.9.3
 [0.9.4]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.9.4
 [0.10.0]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.10.0
+[0.10.1]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.10.1
