@@ -48,6 +48,7 @@ girişte yüklenir:
 | `@turbodocx/html-to-docx` (`>=1.24.0`) | `js-udf-tools/docx` | `DocxUnavailableError` |
 | `canvas` (`>=2`) | Node'da `./pdf` rasterleştirme / OCR | görsel/OCR atlanır |
 | `expo-file-system` (`>=19`) | `js-udf-tools/rn` | — |
+| `pkijs` (`>=3.4`) + `asn1js` (`>=3.0`) | `js-udf-tools/signature` | `SignatureUnavailableError` |
 
 ### Giriş noktaları
 
@@ -60,6 +61,7 @@ girişte yüklenir:
 | `js-udf-tools/pdf` | `pdfToUdf`, `PdfParseError`, `PdfUnavailableError` | Node + tarayıcı + Worker |
 | `js-udf-tools/ocr` | `recognizeText`, `OcrUnavailableError` | Node + tarayıcı |
 | `js-udf-tools/docx-read` | `docxToHtml`, `docxToUdf`, `DocxReadError` | Node + tarayıcı |
+| `js-udf-tools/signature` | `verifyUdfSignature`, `signUdf`, `signUdfDocument`, `SignatureError`, `SignatureUnavailableError` | Node + tarayıcı |
 | `js-udf-tools/interfaces` | `IFileSystem`, `IFile` tipleri | — |
 
 > `pdfToUdf`, `recognizeText` ve `docxToUdf` dönüşümlerinin tamamı istemcide de
@@ -396,7 +398,61 @@ const { docxToUdf } = await import('js-udf-tools/docx-read');
 const udf = await docxToUdf(new Uint8Array(await file.arrayBuffer()));
 ```
 
-### 9. Tarayıcı adaptörü (`js-udf-tools/browser`)
+### 9. UDF e-imza (`js-udf-tools/signature`)
+
+UYAP imzalı `.udf` dosyaları `content.xml` + detached CAdES-BES `sign.sgn`
+(ZIP) taşır. Kök/browser-girişleri sıfır ek bağımlılıkla imzayı okur, gösterir ve
+yapıştırır; kriptografik doğrulama/üretim isteğe bağlı peer'larla yalnız bu
+alt girişte yüklenir:
+
+```bash
+npm install pkijs asn1js
+```
+
+```typescript
+import { parseUdf, renderUdfHtml, attachUdfSignature, removeUdfSignature } from 'js-udf-tools';
+
+const doc = await parseUdf(udfBytes);
+// doc.signature?.signers[0] → { commonName, title, organization, serialNumber,
+//   issuer, notBefore, notAfter, signingTime, digestAlgorithm, signatureAlgorithm, qualified }
+const html = renderUdfHtml(doc, { layout: 'paper' }); // imza bloğu (madalya + ad) dahil
+const htmlNoSig = renderUdfHtml(doc, { showSignature: false });
+const signed = await attachUdfSignature(await removeUdfSignature(udfBytes), signSgn);
+```
+
+```typescript
+import {
+  verifyUdfSignature,
+  signUdfDocument,
+  signUdf,
+  SignatureError,
+  SignatureUnavailableError,
+} from 'js-udf-tools/signature';
+
+const result = await verifyUdfSignature(udfBytes, {
+  // opsiyonel: kök sertifika verilmezse trusted false (root'suz mod)
+  trustedCertificates: [rootDer],
+  atTime: new Date(),
+});
+// { hasSignature, valid, trusted, signers: [{ commonName, valid, trusted, qualified, signingTime, reasons }], reasons }
+
+const signedUdf = await signUdfDocument(udfBytes, {
+  certificate: leafCertDer,
+  sign: async (signedAttrs) => myProviderSign(signedAttrs), // ECDSA r||s veya DER, RSA PKCS#1 v1.5
+  hashAlgorithm: 'SHA-384', // varsayılan
+});
+```
+
+- Profil: detached CMS SignedData, CAdES-BES; signedAttrs `contentType`,
+  `messageDigest`, `signingTime`, `signingCertificateV2`; ECDSA `ecdsa-with-SHA*`,
+  RSA `sha*WithRSAEncryption`. Zaman damgası (RFC 3161) ve iptal (OCSP/CRL)
+  doğrulanmaz; `signingTime` imzalayanın beyanıdır.
+- `attachUdfSignature`/`signUdfDocument` `content.xml` baytlarını değiştirmez,
+  eski `sign.sgn`'ın üzerine yazar; yeni UDF üreten dönüştürücüler imza üretmez.
+- `sign.sgn`'ı olmayan UDF `verifyUdfSignature`'da `signature-missing` döner
+  (fırlatmaz); bozuk CMS `cms-unreadable` döner.
+
+### 10. Tarayıcı adaptörü (`js-udf-tools/browser`)
 
 `fs` içermez; Vite/webpack/Next istemci paketleri için kullanılır. Bellek içi
 `BrowserFileSystem` ve kısayollar:
@@ -423,7 +479,7 @@ const htmlOut = await udfToHtml(udfBytes);
 (`margins` pt, `pageSize: 'A4'`); kütüphane genelinde `htmlToUdfBytes` **cm**
 alır.
 
-### 10. React Native / Expo (`js-udf-tools/rn`)
+### 11. React Native / Expo (`js-udf-tools/rn`)
 
 ```bash
 npm install expo-file-system
@@ -443,7 +499,7 @@ const file = await converter.convert(html, 'cikti.udf', {
 Mobil uygulamadaki `UDFConverterService` bu adaptörü tek örnek (singleton)
 olarak sarmalar; üretilen UDF `expo-sharing` ile paylaşılır.
 
-### 11. Kendi adaptörünüz
+### 12. Kendi adaptörünüz
 
 ```typescript
 import { UDFConverter, type IFileSystem, type IFile } from 'js-udf-tools';
@@ -580,8 +636,11 @@ converter.convert(html, outputPath, {
 | `convertHtmlToUdfBytes(html, { margins?, pageSize? })` | Tarayıcı adaptörü kısayolu (margins pt) |
 | `convertHtmlToUdfBlob(html, options?)` | Yukarıdaki çıktıdan `Blob` (`application/udf`) |
 | `parseUdf(bytes)` | ZIP + `content.xml` → `ParsedUdfDocument` (`template`, `content`, `properties`, `elements`, `styles`); bilinmeyen elemanlar atlanır, UDF olmayan girdi Türkçe mesajla reddedilir |
-| `renderUdfHtml(doc, options?)` | Bağımsız tam HTML (`layout`, `paginate`, `expandTabs`, `omitDecorations`) |
+| `renderUdfHtml(doc, options?)` | Bağımsız tam HTML (`layout`, `paginate`, `expandTabs`, `omitDecorations`, `showSignature`) |
 | `renderUdfDecorations(doc)` | Chromium header/footer şablon HTML'i (`{ headerHtml, footerHtml }`) |
+| `attachUdfSignature(udfBytes, signSgnBytes)` | `sign.sgn`'ı yapıştırır/değiştirir; `content.xml` baytları korunur |
+| `removeUdfSignature(udfBytes)` | `sign.sgn`'ı çıkarır; imzasızda idempotent |
+| `parseUdf(bytes).signature` | `{ bytes, signers: UdfSignerSummary[] }` (mini DER; bozuk DER'de fail-soft `signers: []`) |
 
 ### Editör / A4 / marj yardımcıları (kök / `./browser`)
 
@@ -609,6 +668,7 @@ converter.convert(html, outputPath, {
 | `js-udf-tools/pdf` | `pdfToUdf(bytes, { margins?, embedImages?, pageBreaks?, ocr?, pdfjs?, rasterizer? })` | `PdfUnavailableError`, `PdfParseError` |
 | `js-udf-tools/ocr` | `recognizeText(image, { lang?, workerPath?, langPath?, logger?, tesseract? })` | `OcrUnavailableError` |
 | `js-udf-tools/docx-read` | `docxToHtml(bytes)`, `docxToUdf(bytes, { margins?: cm })` | `DocxReadError` |
+| `js-udf-tools/signature` | `verifyUdfSignature(udf, { trustedCertificates?, atTime? })`, `signUdf(content, signer)`, `signUdfDocument(udf, signer)` | `SignatureError`, `SignatureUnavailableError` |
 
 ---
 

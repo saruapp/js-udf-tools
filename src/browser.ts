@@ -34,6 +34,8 @@ export {
 } from './adapters/browser';
 export { applyTabStopMarkers, injectTabStopMarkers } from './formats/docx-tab-stops';
 export { htmlToUdfBytes, udfToHtml } from './formats/html';
+export type { UDFSignature, UdfSignerSummary } from './models/UDFSignature';
+export { attachUdfSignature, removeUdfSignature } from './formats/udf-signature';
 export { sanitizeEditorHtml, editorA4Css, wrapEditorHtml } from './formats/editor-html';
 export {
   CM_TO_PT,

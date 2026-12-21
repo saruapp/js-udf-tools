@@ -17,8 +17,10 @@ import { DEFAULT_A4_MARGINS, type CmMargins } from './margins';
  * `section`/`div`/`header`/`footer` editörün A4 sayfa sarmalayıcılarıdır
  * (`data-page`, `page-break-after`); `s/strike/del/sub/sup` editörün biçim
  * işaretleridir. `footer` üzerindeki `data-page-number-spec` (UDF
- * `pageNumber-spec`, SPEC §9.4) turda korunur. Betik/çerçeve/medya gömme
- * etiketleri kesinlikle dışarıdadır.
+ * `pageNumber-spec`, SPEC §9.4) turda korunur. SPEC §10.3: `renderUdfHtml`
+ * imza bloğunun `udf-signature*` sınıfları ile `section` üzerindeki
+ * `data-udf-signature` / `data-qualified` nitelikleri de allowlist'te korunur.
+ * Betik/çerçeve/medya gömme etiketleri kesinlikle dışarıdadır.
  */
 const ALLOWED_TAGS = [
   'p',
@@ -115,6 +117,12 @@ const ALLOWED_CLASSES = new Set([
   'uyap-page',
   'uyap-template',
   'udf-tab',
+  'udf-signature',
+  'udf-signature-seal',
+  'udf-signature-body',
+  'udf-signature-title',
+  'udf-signature-name',
+  'udf-signature-meta',
   'page-break',
 ]);
 
@@ -270,7 +278,7 @@ export function sanitizeEditorHtml(html: string): string {
       h4: ['data-tab-stops'],
       h5: ['data-tab-stops'],
       h6: ['data-tab-stops'],
-      section: ['data-page'],
+      section: ['data-page', 'data-udf-signature', 'data-qualified'],
       div: ['data-page-break'],
       footer: ['data-page-number-spec'],
     },

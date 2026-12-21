@@ -2,6 +2,7 @@
 import { UDFElement } from './UDFElements';
 import { UDFProperties } from './UDFProperties';
 import { UDFStyle } from './UDFStyles';
+import type { UDFSignature } from './UDFSignature';
 
 export interface UDFDocument {
   template: {
@@ -16,4 +17,10 @@ export interface UDFDocument {
   elements: UDFElement[];
   styles: UDFStyle[];
   data?: Record<string, any>; // opsiyonel
+  /**
+   * SPEC §10.2 — ZIP'te `sign.sgn` varsa imza modeli (ham baytlar + metadata).
+   * Yoksa `undefined`; bozuk `sign.sgn`'da fail-soft (`bytes` korunur,
+   * `signers: []`).
+   */
+  signature?: UDFSignature;
 }

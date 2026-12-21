@@ -2,6 +2,8 @@ import JSZip from 'jszip';
 import { injectTabStopScript, parseTabStops } from './tab-stops';
 import { create } from 'xmlbuilder2';
 import { UDFDocument } from '../models/UDFDocument';
+import type { UDFSignature } from '../models/UDFSignature';
+import { parseUdfSignature } from '../formats/udf-signature';
 import {
   UDFCell,
   UDFContentReference,
@@ -242,6 +244,10 @@ function parsePageFormat(node: XmlNode | undefined): UDFProperties['pageFormat']
 /**
  * Parses a UYAP UDF file (ZIP + content.xml) into the document model.
  *
+ * SPEC §10.2: ZIP'te `sign.sgn` varsa `document.signature` doldurulur (ham
+ * baytlar + mini DER metadata; bozuk imzada fail-soft). İmzasız UDF'de
+ * `signature` tanımsızdır.
+ *
  * Mirror of `XMLBuilder`: CDATA text pool + offset references, hierarchical
  * styles and the element tree. Unknown elements are skipped (fail-soft);
  * anything that is not a readable UDF throws with a Turkish message so the
@@ -249,6 +255,7 @@ function parsePageFormat(node: XmlNode | undefined): UDFProperties['pageFormat']
  */
 export async function parseUdf(bytes: Uint8Array | ArrayBuffer): Promise<ParsedUdfDocument> {
   let root: XmlNode;
+  let signature: UDFSignature | undefined;
   try {
     const zip = await JSZip.loadAsync(bytes);
     const contentFile = zip.file('content.xml');
@@ -257,6 +264,10 @@ export async function parseUdf(bytes: Uint8Array | ArrayBuffer): Promise<ParsedU
     root = create(xml).root().node as unknown as XmlNode;
     if (!root || root.nodeName !== 'template') {
       throw new Error('kök eleman <template> değil');
+    }
+    const signFile = zip.file('sign.sgn');
+    if (signFile) {
+      signature = parseUdfSignature(new Uint8Array(await signFile.async('uint8array')));
     }
   } catch (error) {
     const detail = error instanceof Error ? error.message : 'bilinmeyen hata';
@@ -294,6 +305,7 @@ export async function parseUdf(bytes: Uint8Array | ArrayBuffer): Promise<ParsedU
           .map(parseStyle)
           .filter((style) => style.name)
       : [],
+    ...(signature ? { signature } : {}),
   };
 }
 
@@ -620,6 +632,12 @@ export interface RenderUdfHtmlOptions {
    * `true` verir. `TabSet` olmayan paragraflar etkilenmez.
    */
   expandTabs?: boolean;
+  /**
+   * SPEC §10.3 — Belge imzalıysa (`.udf-signature` bloğu: benzer SVG madalya +
+   * imzalayan adı + "E-İmzalıdır" + seri/tarih) gövde sonuna imza bloğu ekle.
+   * Varsayılan `true`; `false` gizler. İmzasız belgede etkisizdir.
+   */
+  showSignature?: boolean;
 }
 
 /**
@@ -654,6 +672,73 @@ function footerAttr(footer: UDFFooter): string {
     : '';
 }
 
+const SIGNATURE_CSS = `.udf-signature{display:flex;align-items:center;gap:10pt;margin-top:18pt;padding-top:8pt;border-top:0.5pt solid #cbd5e1;font-family:Arial,Helvetica,sans-serif;font-size:8.5pt;color:#0f172a;text-align:left}
+.udf-signature-seal{flex:0 0 auto;width:46pt;height:46pt}
+.udf-signature-seal svg{width:100%;height:100%;display:block}
+.udf-signature-body{min-width:0}
+.udf-signature-title{margin:0 0 2pt;font-size:9pt;font-weight:bold;color:#0b5cad;white-space:normal}
+.udf-signature-name{margin:0;font-size:10pt;font-weight:bold;white-space:normal}
+.udf-signature-meta{margin:2pt 0 0;font-size:8pt;color:#475569;white-space:normal}`;
+
+function signatureSealSvg(): string {
+  return (
+    '<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="E-imza">' +
+    '<circle cx="32" cy="26" r="19" fill="#e0edff" stroke="#0b5cad" stroke-width="2.5"/>' +
+    '<circle cx="32" cy="26" r="13" fill="none" stroke="#0b5cad" stroke-width="1" stroke-dasharray="2 2"/>' +
+    '<path d="M25 26.5l5 5 10-11" fill="none" stroke="#0b5cad" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M22 42l-5 16 15-6 15 6-5-16" fill="#0b5cad" opacity="0.85"/>' +
+    '</svg>'
+  );
+}
+
+function formatSignatureDate(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return undefined;
+  try {
+    return date.toLocaleString('tr-TR', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+      timeZone: 'Europe/Istanbul',
+    });
+  } catch {
+    return date.toISOString();
+  }
+}
+
+function renderSignatureBlock(signature: UDFSignature): string {
+  const signers = signature.signers;
+  const qualified = signers.some((signer) => signer.qualified === true);
+  const names = signers.length
+    ? signers
+        .map(
+          (signer) =>
+            `<p class="udf-signature-name">${escapeHtml(
+              signer.commonName ?? 'İmzalayan bilgisi okunamadı',
+            )}</p>`,
+        )
+        .join('')
+    : '<p class="udf-signature-name">İmzalayan bilgisi okunamadı</p>';
+
+  const first = signers[0];
+  const metaParts: string[] = [];
+  if (first?.serialNumber) metaParts.push(`Seri No: ${escapeHtml(first.serialNumber)}`);
+  const date = formatSignatureDate(first?.signingTime);
+  if (date) metaParts.push(`İmza zamanı: ${escapeHtml(date)}`);
+  if (qualified) metaParts.push('Nitelikli elektronik sertifika');
+  const meta = metaParts.length ? `<p class="udf-signature-meta">${metaParts.join(' · ')}</p>` : '';
+
+  return (
+    `<section class="udf-signature" data-udf-signature="1" data-qualified="${qualified ? 'true' : 'false'}">` +
+    `<div class="udf-signature-seal" aria-hidden="true">${signatureSealSvg()}</div>` +
+    `<div class="udf-signature-body">` +
+    `<p class="udf-signature-title">E-İmzalıdır</p>` +
+    names +
+    meta +
+    `</div></section>`
+  );
+}
+
 function renderUdfHtmlBase(doc: ParsedUdfDocument, options: RenderUdfHtmlOptions = {}): string {
   const styles = styleMap(doc.styles);
   const headers = doc.elements
@@ -671,13 +756,19 @@ function renderUdfHtmlBase(doc: ParsedUdfDocument, options: RenderUdfHtmlOptions
     (element) => element.type !== 'header' && element.type !== 'footer',
   );
   const body = renderElements(doc, styles, doc.elements, false);
+  const signatureHtml =
+    options.showSignature !== false && doc.signature?.bytes
+      ? renderSignatureBlock(doc.signature)
+      : '';
 
   if (options.layout === 'paper') {
     const pages = options.paginate === false ? [bodyElements] : paginateDocument(doc);
     const sheets = pages
       .map(
-        (elements) =>
-          `<div class="udf-page">${headers}${renderElements(doc, styles, elements, false)}${footers}</div>`,
+        (elements, index) =>
+          `<div class="udf-page">${headers}${renderElements(doc, styles, elements, false)}${
+            index === pages.length - 1 ? signatureHtml : ''
+          }${footers}</div>`,
       )
       .join('');
     return `<!doctype html>
@@ -696,6 +787,7 @@ table{border-collapse:collapse;width:100%}
 td{border:0.5pt solid #000;padding:2pt 4pt;vertical-align:top}
 .udf-tab{white-space:pre}
 img{max-width:100%}
+${SIGNATURE_CSS}
 .udf-sheet-viewport{container-type:inline-size;width:100%;min-height:100vh;padding:24px 12px;background:#e9edf2;overflow:auto}
 .udf-page{width:21cm;min-height:29.7cm;margin:0 auto;padding:${paperPadding(doc.properties)};background:#fff;box-shadow:0 10px 30px rgba(15,23,42,0.18);zoom:min(1, calc(100cqw / 21cm))}
 .udf-page + .udf-page{margin-top:18px}
@@ -732,10 +824,11 @@ td{border:0.5pt solid #000;padding:2pt 4pt;vertical-align:top}
 .udf-tab{white-space:pre}
 img{max-width:100%}
 a{color:#0b5cad;text-decoration:underline}
+${SIGNATURE_CSS}
 </style>
 </head>
 <body>
-${inlineDecorations ? `${headers}${joined}${footers}` : joined}
+${inlineDecorations ? `${headers}${joined}${signatureHtml}${footers}` : `${joined}${signatureHtml}`}
 </body>
 </html>`;
   }
@@ -756,10 +849,11 @@ td{border:0.5pt solid #000;padding:2pt 4pt;vertical-align:top}
 .udf-tab{white-space:pre}
 img{max-width:100%}
 a{color:#0b5cad;text-decoration:underline}
+${SIGNATURE_CSS}
 </style>
 </head>
 <body>
-${inlineDecorations ? `${headers}${body}${footers}` : body}
+${inlineDecorations ? `${headers}${body}${signatureHtml}${footers}` : `${body}${signatureHtml}`}
 </body>
 </html>`;
 }

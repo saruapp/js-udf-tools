@@ -144,6 +144,21 @@ describe('sanitizeEditorHtml', () => {
     );
     expect(cleaned).toContain('data-page-number-spec="BSP32_2088"');
   });
+
+  it('imza bloğu sınıf ve niteliklerini korur (SPEC §10.3)', () => {
+    const cleaned = sanitizeEditorHtml(
+      '<section class="udf-signature" data-udf-signature="1" data-qualified="true">' +
+        '<div class="udf-signature-seal"></div>' +
+        '<div class="udf-signature-body"><p class="udf-signature-title">E-İmzalıdır</p>' +
+        '<p class="udf-signature-name">TEST İMZALAYAN</p></div></section>',
+    );
+    expect(cleaned).toContain('class="udf-signature"');
+    expect(cleaned).toContain('data-udf-signature="1"');
+    expect(cleaned).toContain('data-qualified="true"');
+    expect(cleaned).toContain('class="udf-signature-seal"');
+    expect(cleaned).toContain('class="udf-signature-name"');
+    expect(cleaned).toContain('TEST İMZALAYAN');
+  });
 });
 
 describe('editorA4Css', () => {

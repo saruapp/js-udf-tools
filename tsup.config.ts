@@ -10,6 +10,7 @@ export default defineConfig({
     "src/docx-read.ts",
     "src/pdf.ts",
     "src/ocr.ts",
+    "src/signature.ts",
   ],
   format: ["cjs", "esm"],
   dts: true,

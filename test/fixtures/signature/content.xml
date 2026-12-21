@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<template format_id="1.8">
+  <content><![CDATA[TEST İMZA BELGESİ
+Bu belge sentetik test verisidir.
+]]></content>
+  <properties>
+    <pageFormat mediaSizeName="1" leftMargin="42.525" rightMargin="42.525" topMargin="42.525" bottomMargin="42.525" paperOrientation="1" headerFOffset="20" footerFOffset="20"/>
+  </properties>
+  <elements resolver="hvl-default">
+    <paragraph Alignment="1" LeftIndent="0" RightIndent="0">
+      <content startOffset="0" length="17" family="Times New Roman" size="12" bold="true"/>
+      <content startOffset="17" length="1" family="Times New Roman" size="12" bold="true"/>
+    </paragraph>
+    <paragraph Alignment="0" LeftIndent="0" RightIndent="0">
+      <content startOffset="18" length="33" family="Times New Roman" size="12"/>
+      <content startOffset="51" length="1" family="Times New Roman" size="12"/>
+    </paragraph>
+  </elements>
+  <styles>
+    <style name="default" description="Geçerli" family="Dialog" size="12" bold="false" italic="false" foreground="-13421773" FONT_ATTRIBUTE_KEY="javax.swing.plaf.FontUIResource[family=Dialog,name=Dialog,style=plain,size=12]"/>
+    <style name="hvl-default" description="Gövde" family="Times New Roman" size="12"/>
+    <style name="TimesNewRoman_12" description="Stil TimesNewRoman_12" family="Times New Roman" size="12" bold="false" italic="false" parent="hvl-default"/>
+    <style name="TimesNewRoman_12_bold" description="Stil TimesNewRoman_12_bold" family="Times New Roman" size="12" bold="true" italic="false" parent="TimesNewRoman_12"/>
+  </styles>
+</template>
