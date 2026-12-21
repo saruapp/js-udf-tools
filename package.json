@@ -118,7 +118,13 @@
     "udf",
     "uyap",
     "html-to-udf",
-    "converter"
+    "pdf-to-udf",
+    "docx-to-udf",
+    "udf-to-html",
+    "udf-to-pdf",
+    "udf-to-docx",
+    "converter",
+    "saruapp"
   ],
   "license": "MIT"
 }
