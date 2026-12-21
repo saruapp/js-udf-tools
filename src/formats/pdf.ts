@@ -33,9 +33,11 @@ export interface PdfRasterizer {
 
 /** pdfjs `PDFPageProxy`'nin kullandığımız alt kümesi. */
 export interface PdfPageLike {
-  getTextContent(): Promise<{ items: PdfTextItemLike[] }>;
+  getTextContent(): Promise<PdfTextContentLike>;
   getOperatorList(): Promise<{ fnArray: number[]; argsArray: unknown[][] }>;
   objs: { get(name: string): unknown };
+  /** Çözülmüş font nesneleri (`fontName` → `{ name }`); yoksa font adı kullanılmaz. */
+  commonObjs?: { get(name: string): unknown };
   getViewport(params: { scale: number }): unknown;
   render(params: Record<string, unknown>): { promise: Promise<void> } | void;
   cleanup?(): void;
@@ -44,6 +46,20 @@ export interface PdfPageLike {
 interface PdfTextItemLike {
   str: string;
   transform: number[];
+  width?: number;
+  height?: number;
+  fontName?: string;
+}
+
+interface PdfTextStyleLike {
+  fontFamily?: string;
+  bold?: boolean;
+  italic?: boolean;
+}
+
+interface PdfTextContentLike {
+  items: PdfTextItemLike[];
+  styles?: Record<string, PdfTextStyleLike>;
 }
 
 interface PdfDocumentLike {
@@ -107,20 +123,28 @@ export async function pdfToUdf(
     const parts: string[] = [];
     for (let index = 1; index <= document.numPages; index += 1) {
       const page = await document.getPage(index);
-      const lines = textLinesOf(await page.getTextContent());
+      // Font nesneleri `commonObjs`'a operatör listesi işlenince düşer; kalın/italik
+      // tespiti için operatör listesini metinden önce al (görsellerde yeniden kullan).
+      const operators = await safeOperatorList(page);
+      const lines = textLinesOf(await page.getTextContent(), page);
 
       if (lines.length === 0 && options.ocr && rasterizer) {
         lines.push(...splitLines(await ocrPage(page, rasterizer, options.ocr)));
       }
 
-      const firstStyle =
-        index > 1 && options.pageBreaks !== false ? ' style="page-break-before: always"' : '';
+      const pageBreak = index > 1 && options.pageBreaks !== false;
       lines.forEach((line, lineIndex) => {
-        parts.push(`<p${lineIndex === 0 ? firstStyle : ''}>${escapeHtml(line)}</p>`);
+        const styles: string[] = [];
+        if (lineIndex === 0 && pageBreak) styles.push('page-break-before: always');
+        if (line.tabStops.length > 0) {
+          styles.push(`tab-stops:${line.tabStops.map((stop) => `${stop}pt`).join(' ')}`);
+        }
+        const style = styles.length > 0 ? ` style="${styles.join(';')}"` : '';
+        parts.push(`<p${style}>${line.html}</p>`);
       });
 
       if (options.embedImages !== false && rasterizer) {
-        for (const image of await imagesOf(page, pdfjs)) {
+        for (const image of await imagesOf(page, pdfjs, operators)) {
           parts.push(`<img src="${await rasterizer.imageToDataUrl(image)}">`);
         }
       }
@@ -139,36 +163,251 @@ export async function pdfToUdf(
   }
 }
 
-/** Metin öğelerini y-toleransıyla satırlara gruplar. */
-function textLinesOf(content: { items: PdfTextItemLike[] }): string[] {
-  const TOLERANCE = 2;
-  const items = content.items
-    .filter((item) => typeof item.str === 'string' && item.str.length > 0)
-    .map((item) => ({
-      x: item.transform[4] ?? 0,
-      y: item.transform[5] ?? 0,
-      str: item.str,
-    }))
-    .sort((a, b) => b.y - a.y || a.x - b.x);
+interface PdfRun {
+  x: number;
+  y: number;
+  width: number;
+  size: number;
+  str: string;
+  bold: boolean;
+  italic: boolean;
+  whitespace: boolean;
+}
 
-  const lines: { y: number; parts: { x: number; str: string }[] }[] = [];
-  for (const item of items) {
-    const current = lines[lines.length - 1];
-    if (current && Math.abs(current.y - item.y) <= TOLERANCE) {
-      current.parts.push({ x: item.x, str: item.str });
+interface PdfRenderedRun extends PdfRun {
+  end: number;
+  spaceBefore: boolean;
+}
+
+interface PdfLine {
+  y: number;
+  html: string;
+  tabStops: number[];
+}
+
+const LINE_TOLERANCE = 2;
+/** Tab sütunu sayılmak için satır içi boşluk eşiği (satır yüksekliği katı). */
+const TAB_GAP_FACTOR = 1.5;
+/** Tab olarak yorumlanacak en küçük boşluk (satır yüksekliği katı). */
+const TAB_MIN_FACTOR = 0.75;
+/** Aynı sütun sayılan x konumları arasındaki tolerans (pt). */
+const TAB_COLUMN_TOLERANCE = 3;
+
+async function safeOperatorList(
+  page: PdfPageLike,
+): Promise<{ fnArray: number[]; argsArray: unknown[][] } | null> {
+  try {
+    return await page.getOperatorList();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * PDF metin öğelerini satırlara ve satır içi **parçalara** gruplar.
+ *
+ * - Satır içi boşluklar (`" "` öğeleri veya belirgin x aralıkları) korunur;
+ *   eski `join('')` parçaları yapıştırıyordu.
+ * - Font adından (`commonObjs` font nesnesi: `LiberationSerif-Bold`,
+ *   `TimesNewRomanPS-ItalicMT`…) kalın/italik çıkarılır.
+ * - Birden çok satırda aynı x hizasına düşen büyük boşluklar **tab durağı**
+ *   (TabSet) olur ve o konumdaki boşluk `\t`'ye çevrilir (heuristik).
+ */
+function textLinesOf(content: PdfTextContentLike, page: PdfPageLike): PdfLine[] {
+  const raw: PdfRun[] = content.items
+    .filter((item) => typeof item.str === 'string' && item.str.length > 0)
+    .map((item) => rawRunOf(item, content, page));
+
+  raw.sort((a, b) => b.y - a.y || a.x - b.x);
+
+  const groups: { y: number; parts: PdfRun[] }[] = [];
+  for (const item of raw) {
+    const current = groups[groups.length - 1];
+    if (current && Math.abs(current.y - item.y) <= LINE_TOLERANCE) {
+      current.parts.push(item);
     } else {
-      lines.push({ y: item.y, parts: [{ x: item.x, str: item.str }] });
+      groups.push({ y: item.y, parts: [item] });
     }
   }
-  return lines
-    .map((line) =>
-      line.parts
-        .sort((a, b) => a.x - b.x)
-        .map((part) => part.str)
-        .join('')
-        .trim(),
-    )
-    .filter((line) => line.length > 0);
+
+  const lineRuns: { y: number; runs: PdfRenderedRun[] }[] = [];
+  for (const group of groups) {
+    const sorted = [...group.parts].sort((a, b) => a.x - b.x);
+    const runs: PdfRenderedRun[] = [];
+    let pendingSpace = false;
+    for (const part of sorted) {
+      if (part.whitespace) {
+        pendingSpace = true;
+        continue;
+      }
+      const width = part.width > 0 ? part.width : estimateWidth(part.str, part.size);
+      runs.push({
+        ...part,
+        width,
+        end: part.x + width,
+        spaceBefore: pendingSpace && runs.length > 0,
+      });
+      pendingSpace = false;
+    }
+    if (runs.length > 0) lineRuns.push({ y: group.y, runs });
+  }
+
+  let leftEdge = Number.POSITIVE_INFINITY;
+  for (const line of lineRuns) {
+    for (const run of line.runs) {
+      if (Number.isFinite(run.x)) leftEdge = Math.min(leftEdge, run.x);
+    }
+  }
+  if (!Number.isFinite(leftEdge)) leftEdge = 0;
+
+  const stopColumns = detectTabColumns(lineRuns, leftEdge);
+
+  const rendered: PdfLine[] = [];
+  for (const line of lineRuns) {
+    const runs = line.runs.map((run) => ({ ...run }));
+    runs[0].str = runs[0].str.replace(/^\s+/, '');
+    runs[runs.length - 1].str = runs[runs.length - 1].str.replace(/\s+$/, '');
+
+    let html = '';
+    let previous: PdfRenderedRun | null = null;
+    const usedStops = new Set<number>();
+    for (const run of runs) {
+      if (!run.str) continue;
+      if (previous) {
+        const gap = run.x - previous.end;
+        const fontSize = Math.max(previous.size, run.size, 1);
+        const stop = stopColumns.find(
+          (column) =>
+            Math.abs(column.x - run.x) <= TAB_COLUMN_TOLERANCE &&
+            gap >= Math.max(fontSize * TAB_MIN_FACTOR, 6),
+        );
+        if (stop) {
+          html += '<span class="udf-tab">&#9;</span>';
+          usedStops.add(stop.pos);
+        } else if (
+          (run.spaceBefore || gap >= Math.max(fontSize * 0.2, 1.5)) &&
+          !/\s$/.test(previous.str) &&
+          !/^\s/.test(run.str)
+        ) {
+          run.str = ` ${run.str}`;
+        }
+      }
+      html += renderPdfRun(run);
+      previous = run;
+    }
+    if (html.length > 0) {
+      rendered.push({
+        y: line.y,
+        html,
+        tabStops: [...usedStops].sort((a, b) => a - b),
+      });
+    }
+  }
+  return rendered;
+}
+
+function rawRunOf(item: PdfTextItemLike, content: PdfTextContentLike, page: PdfPageLike): PdfRun {
+  const transform = item.transform ?? [];
+  const x = transform[4] ?? 0;
+  const y = transform[5] ?? 0;
+  const matrixSize = Math.hypot(transform[2] ?? 0, transform[3] ?? 0);
+  const height = typeof item.height === 'number' && item.height > 0 ? item.height : undefined;
+  const size = height ?? (matrixSize > 0 ? matrixSize : 12);
+  const style = detectFontStyle(item.fontName, content.styles, page);
+  const whitespace = item.str.trim().length === 0;
+  const width =
+    typeof item.width === 'number' && item.width > 0 ? item.width : estimateWidth(item.str, size);
+  return {
+    x,
+    y,
+    width,
+    size,
+    str: item.str,
+    bold: style.bold,
+    italic: style.italic,
+    whitespace,
+  };
+}
+
+function estimateWidth(text: string, size: number): number {
+  return text.length * size * 0.5;
+}
+
+function detectFontStyle(
+  fontName: string | undefined,
+  styles: Record<string, PdfTextStyleLike> | undefined,
+  page: PdfPageLike,
+): { bold: boolean; italic: boolean } {
+  const style = fontName ? styles?.[fontName] : undefined;
+  if (style && (style.bold !== undefined || style.italic !== undefined)) {
+    return { bold: Boolean(style.bold), italic: Boolean(style.italic) };
+  }
+  let name = '';
+  if (fontName && page.commonObjs) {
+    try {
+      const font = page.commonObjs.get(fontName) as { name?: unknown } | undefined;
+      if (font && typeof font.name === 'string') name = font.name;
+    } catch {
+      /* font henüz çözülmemiş olabilir */
+    }
+  }
+  if (!name && style?.fontFamily) name = style.fontFamily;
+  if (!name) name = fontName ?? '';
+  const cleaned = name.replace(/^[A-Z]{6}\+/, '');
+  return {
+    bold: /bold|black|heavy|semibold|demibold|extrabold|ultrabold/i.test(cleaned),
+    italic: /italic|oblique/i.test(cleaned),
+  };
+}
+
+/** Birden çok satırda hizalanan büyük x boşluklarını tab durağı adayı yapar. */
+function detectTabColumns(
+  lines: { y: number; runs: PdfRenderedRun[] }[],
+  leftEdge: number,
+): { x: number; pos: number }[] {
+  const clusters: { positions: number[]; lines: Set<number> }[] = [];
+  lines.forEach((line, lineIndex) => {
+    for (let index = 1; index < line.runs.length; index += 1) {
+      const previous = line.runs[index - 1];
+      const run = line.runs[index];
+      const gap = run.x - previous.end;
+      const fontSize = Math.max(previous.size, run.size, 1);
+      if (gap < fontSize * TAB_GAP_FACTOR) continue;
+      if (run.x - leftEdge <= 0) continue;
+      const cluster = clusters.find((item) =>
+        item.positions.some((x) => Math.abs(x - run.x) <= TAB_COLUMN_TOLERANCE),
+      );
+      if (cluster) {
+        cluster.positions.push(run.x);
+        cluster.lines.add(lineIndex);
+      } else {
+        clusters.push({ positions: [run.x], lines: new Set([lineIndex]) });
+      }
+    }
+  });
+  return clusters
+    .filter((cluster) => cluster.lines.size >= 2)
+    .map((cluster) => {
+      const average =
+        cluster.positions.reduce((total, value) => total + value, 0) / cluster.positions.length;
+      return { x: average, pos: roundPt(average - leftEdge) };
+    })
+    .filter((column) => column.pos > 0)
+    .sort((a, b) => a.pos - b.pos);
+}
+
+function roundPt(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function renderPdfRun(run: PdfRun): string {
+  let html = escapeHtml(run.str).replace(/\t/g, '<span class="udf-tab">&#9;</span>');
+  if (Math.abs(run.size - 12) > 0.5 && run.size >= 4) {
+    html = `<span style="font-size:${roundPt(run.size)}pt">${html}</span>`;
+  }
+  if (run.italic) html = `<em>${html}</em>`;
+  if (run.bold) html = `<strong>${html}</strong>`;
+  return html;
 }
 
 /** Sayfayı PNG'ye çevirip OCR metnini döndürür. */
@@ -182,23 +421,28 @@ async function ocrPage(
   return text.replace(/\r\n/g, '\n').trim();
 }
 
-function splitLines(text: string): string[] {
+function splitLines(text: string): PdfLine[] {
   return text
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+    .filter((line) => line.length > 0)
+    .map((line) => ({ y: 0, html: escapeHtml(line), tabStops: [] }));
 }
 
 /** Sayfadaki gömülü raster görselleri toplar (hata → atlanır). */
-async function imagesOf(page: PdfPageLike, pdfjs: PdfJsModule): Promise<PdfRasterImage[]> {
+async function imagesOf(
+  page: PdfPageLike,
+  pdfjs: PdfJsModule,
+  operators?: { fnArray: number[]; argsArray: unknown[][] } | null,
+): Promise<PdfRasterImage[]> {
   const paintImage = pdfjs.OPS?.paintImageXObject;
   if (paintImage === undefined) return [];
   const images: PdfRasterImage[] = [];
   try {
-    const operators = await page.getOperatorList();
-    for (let index = 0; index < operators.fnArray.length; index += 1) {
-      if (operators.fnArray[index] !== paintImage) continue;
-      const name = operators.argsArray[index]?.[0];
+    const list = operators ?? (await page.getOperatorList());
+    for (let index = 0; index < list.fnArray.length; index += 1) {
+      if (list.fnArray[index] !== paintImage) continue;
+      const name = list.argsArray[index]?.[0];
       if (typeof name !== 'string') continue;
       const image = asRasterImage(page.objs.get(name));
       if (image) images.push(image);

@@ -1,4 +1,5 @@
 import { applyTabStopMarkers, injectTabStopMarkers } from './docx-tab-stops';
+import { prepareHtmlForDocx } from './docx-styles';
 import { DEFAULT_A4_MARGINS, marginsToTwip, type CmMargins } from './margins';
 
 /**
@@ -57,7 +58,7 @@ export async function renderHtmlToDocx(
 ): Promise<Uint8Array> {
   const convert = await loadConverter();
   const margins = marginsToTwip(options.margins ?? DEFAULT_A4_MARGINS);
-  const result = await convert(injectTabStopMarkers(legacyBreaks(html)), null, {
+  const result = await convert(injectTabStopMarkers(legacyBreaks(prepareHtmlForDocx(html))), null, {
     orientation: 'portrait',
     pageSize: A4_TWIPS,
     margins,

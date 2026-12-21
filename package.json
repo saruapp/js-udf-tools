@@ -36,6 +36,11 @@
       "import": "./dist/pdf.mjs",
       "require": "./dist/pdf.js"
     },
+    "./docx-read": {
+      "types": "./dist/docx-read.d.ts",
+      "import": "./dist/docx-read.mjs",
+      "require": "./dist/docx-read.js"
+    },
     "./ocr": {
       "types": "./dist/ocr.d.ts",
       "import": "./dist/ocr.mjs",
