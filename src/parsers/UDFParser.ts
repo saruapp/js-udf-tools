@@ -765,10 +765,7 @@ function renderDecorationTemplate(
   kind: 'header' | 'footer',
 ): string {
   const blocks = doc.elements
-    .filter(
-      (element): element is UDFHeader | UDFFooter =>
-        element.type === kind,
-    )
+    .filter((element): element is UDFHeader | UDFFooter => element.type === kind)
     .map((block) => renderElements(doc, styles, block.paragraphs, true))
     .filter((content) => content.trim().length > 0);
   if (blocks.length === 0) return '';
