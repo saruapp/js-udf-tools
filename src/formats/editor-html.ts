@@ -16,7 +16,9 @@ import { DEFAULT_A4_MARGINS, type CmMargins } from './margins';
  *
  * `section`/`div`/`header`/`footer` editörün A4 sayfa sarmalayıcılarıdır
  * (`data-page`, `page-break-after`); `s/strike/del/sub/sup` editörün biçim
- * işaretleridir. Betik/çerçeve/medya gömme etiketleri kesinlikle dışarıdadır.
+ * işaretleridir. `footer` üzerindeki `data-page-number-spec` (UDF
+ * `pageNumber-spec`, SPEC §9.4) turda korunur. Betik/çerçeve/medya gömme
+ * etiketleri kesinlikle dışarıdadır.
  */
 const ALLOWED_TAGS = [
   'p',
@@ -270,6 +272,7 @@ export function sanitizeEditorHtml(html: string): string {
       h6: ['data-tab-stops'],
       section: ['data-page'],
       div: ['data-page-break'],
+      footer: ['data-page-number-spec'],
     },
     allowedSchemes: ['data', 'http', 'https', 'mailto'],
     allowedSchemesByTag: { img: ['data'], a: ['http', 'https', 'mailto'] },

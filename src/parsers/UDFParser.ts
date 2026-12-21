@@ -196,11 +196,13 @@ function parseHeader(node: XmlNode): UDFHeader {
 }
 
 function parseFooter(node: XmlNode): UDFFooter {
+  const pageNumberSpec = textAttr(node, 'pageNumber-spec');
   return {
     type: 'footer',
     paragraphs: childrenNamed(node, 'paragraph').map(parseParagraph),
     background: numberAttr(node, 'background'),
     foreground: numberAttr(node, 'foreground'),
+    ...(pageNumberSpec ? { pageNumberSpec } : {}),
   };
 }
 
@@ -646,6 +648,12 @@ export function renderUdfHtml(doc: ParsedUdfDocument, options: RenderUdfHtmlOpti
   return options.expandTabs ? injectTabStopScript(html) : html;
 }
 
+function footerAttr(footer: UDFFooter): string {
+  return footer.pageNumberSpec
+    ? ` data-page-number-spec="${escapeHtml(footer.pageNumberSpec)}"`
+    : '';
+}
+
 function renderUdfHtmlBase(doc: ParsedUdfDocument, options: RenderUdfHtmlOptions = {}): string {
   const styles = styleMap(doc.styles);
   const headers = doc.elements
@@ -654,7 +662,10 @@ function renderUdfHtmlBase(doc: ParsedUdfDocument, options: RenderUdfHtmlOptions
     .join('');
   const footers = doc.elements
     .filter((element): element is UDFFooter => element.type === 'footer')
-    .map((footer) => `<footer>${renderElements(doc, styles, footer.paragraphs, true)}</footer>`)
+    .map(
+      (footer) =>
+        `<footer${footerAttr(footer)}>${renderElements(doc, styles, footer.paragraphs, true)}</footer>`,
+    )
     .join('');
   const bodyElements = doc.elements.filter(
     (element) => element.type !== 'header' && element.type !== 'footer',
@@ -766,8 +777,18 @@ function renderDecorationTemplate(
 ): string {
   const blocks = doc.elements
     .filter((element): element is UDFHeader | UDFFooter => element.type === kind)
-    .map((block) => renderElements(doc, styles, block.paragraphs, true))
-    .filter((content) => content.trim().length > 0);
+    .map((block) => ({
+      block,
+      content: renderElements(doc, styles, block.paragraphs, true),
+    }))
+    .filter(({ content }) => content.trim().length > 0)
+    .map(({ block, content }) => {
+      const attr =
+        kind === 'footer' && 'pageNumberSpec' in block && block.pageNumberSpec
+          ? ` data-page-number-spec="${escapeHtml(block.pageNumberSpec)}"`
+          : '';
+      return `<${kind}${attr}>${content}</${kind}>`;
+    });
   if (blocks.length === 0) return '';
   const bodyStyle =
     "width:100%;margin:0;padding:0;font-family:'Times New Roman','Liberation Serif',Tinos,serif;font-size:12pt;line-height:1;color:#000;-webkit-print-color-adjust:exact";

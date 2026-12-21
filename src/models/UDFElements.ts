@@ -108,6 +108,11 @@ export interface UDFFooter {
   paragraphs: UDFParagraph[];
   background?: number;
   foreground?: number;
+  /**
+   * UDF `pageNumber-spec` (ör. `BSP32_2088` — UYAP'ın çizgili alt bilgi
+   * belirteci). HTML köprüsü: `data-page-number-spec`; XML: `pageNumber-spec`.
+   */
+  pageNumberSpec?: string;
 }
 
 export interface UDFPageBreak {

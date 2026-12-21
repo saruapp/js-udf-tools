@@ -14,6 +14,13 @@ import type { CmMargins } from './margins';
  * basit listeler (`numbering.xml`), sayfa kenar boşlukları (`w:pgMar`).
  * Görseller/gömülü nesneler ve üstbilgi/altbilgi ilk sürümde dışarıdadır.
  *
+ * **`w:pBdr` (SPEC §9.5):** `w:pBdr/w:bottom` (`val` `none`/`nil` değil) alt
+ * kenarlığı taşıyan **son anlamlı paragraf** `<p>` yerine
+ * `<footer data-page-number-spec="BSP32_2088">…</footer>` olarak yazılır
+ * (yalnız çizgi paragrafıysa boş footer). Sondaki boş paragraflar footer'dan
+ * sonra boş `<p>` üretmez. Gövde ortasındaki `w:pBdr`'lar ve
+ * `top`/`left`/`right` kenarlıkları yok sayılır.
+ *
  * Yalnız `jszip` + `xmlbuilder2` kullanır (ikisi de bağımlılık; tarayıcıda da
  * çalışır). Zorunlu bir peer bağımlılık yoktur.
  */
@@ -155,6 +162,8 @@ interface ParaProps {
   lineHeight?: number;
   tabs?: TabStopDef[];
   numPr?: { numId: number; ilvl: number };
+  /** `w:pBdr/w:bottom` alt kenarlığı (SPEC §9.5). */
+  bottomBorder?: boolean;
 }
 
 function normalizeColor(value: string | undefined): string | undefined {
@@ -293,6 +302,14 @@ function mergeParaProps(base: ParaProps, pPr: XmlNode | undefined): ParaProps {
         const numId = numberAttr(firstNamed(child, 'numId'), 'val');
         const ilvl = numberAttr(firstNamed(child, 'ilvl'), 'val') ?? 0;
         if (numId !== undefined) next.numPr = { numId, ilvl };
+        break;
+      }
+      case 'pBdr': {
+        const bottom = firstNamed(child, 'bottom');
+        if (bottom) {
+          const val = attr(bottom, 'val')?.trim().toLowerCase();
+          if (val !== 'none' && val !== 'nil') next.bottomBorder = true;
+        }
         break;
       }
       default:
@@ -621,6 +638,8 @@ function splitSegments(tokens: Array<string | typeof PAGE_BREAK>): string[] {
   return segments;
 }
 
+const FOOTER_PAGE_NUMBER_SPEC = 'BSP32_2088';
+
 function renderParagraph(node: XmlNode, ctx: RenderContext): string {
   const { props, tokens } = paragraphData(node, ctx);
   const css = paraStyleCss(props);
@@ -632,6 +651,46 @@ function renderParagraph(node: XmlNode, ctx: RenderContext): string {
       return `${breakHtml}<p${style}>${segment}</p>`;
     })
     .join('');
+}
+
+function renderFooterParagraph(node: XmlNode, ctx: RenderContext): string {
+  const { props, tokens } = paragraphData(node, ctx);
+  const css = paraStyleCss(props);
+  const style = css ? ` style="${css}"` : '';
+  const segments = splitSegments(tokens);
+  // Yalnız çizgi paragrafı: HTML→UDF köprüsü metinsiz footer'ı atlar; sıfır
+  // genişlikli boşlukla (UDF-Toolkit deseni) görünmez paragraf üret.
+  const parts = segments.every((segment) => segment.trim() === '') ? ['\u200B'] : segments;
+  return `<footer data-page-number-spec="${FOOTER_PAGE_NUMBER_SPEC}">${parts
+    .map((segment) => `<p${style}>${segment}</p>`)
+    .join('')}</footer>`;
+}
+
+function isParagraphEmpty(node: XmlNode, ctx: RenderContext): boolean {
+  const { tokens } = paragraphData(node, ctx);
+  return tokens.every((token) => typeof token === 'string' && token.trim() === '');
+}
+
+/**
+ * Belge sonundan geriye yürüyerek footer adayı paragrafı bulur: sondaki boş
+ * paragraflar (kenarlıksız) atlanır; ilk kalan paragraf `bottomBorder`
+ * taşıyorsa footer olur (SPEC §9.5). Arada tablo/metinli paragraf varsa aday yok.
+ */
+function footerParagraphIndex(
+  body: XmlNode,
+  ctx: RenderContext,
+  children: XmlNode[],
+): number | null {
+  for (let index = children.length - 1; index >= 0; index -= 1) {
+    const child = children[index];
+    const name = localName(child.nodeName);
+    if (name === 'sectPr') continue;
+    if (name !== 'p') return null;
+    if (paragraphProps(child, ctx).bottomBorder) return index;
+    if (isParagraphEmpty(child, ctx)) continue;
+    return null;
+  }
+  return null;
 }
 
 function renderListItem(node: XmlNode, ctx: RenderContext): string {
@@ -759,9 +818,20 @@ function renderBodyChildren(
     }
   };
 
-  for (const child of elementChildren(body)) {
+  const children = elementChildren(body);
+  const footerIndex = footerParagraphIndex(body, ctx, children);
+  for (let index = 0; index < children.length; index += 1) {
+    const child = children[index];
     const name = localName(child.nodeName);
     if (name === 'p') {
+      if (index === footerIndex) {
+        closeList();
+        html += renderFooterParagraph(child, ctx);
+        continue;
+      }
+      if (footerIndex !== null && index > footerIndex && isParagraphEmpty(child, ctx)) {
+        continue;
+      }
       const info = listInfo(child, ctx);
       if (info) {
         if (!openList || openList.type !== info.type || openList.numId !== info.numId) {

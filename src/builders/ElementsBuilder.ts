@@ -422,11 +422,13 @@ export class ElementsBuilder {
    */
   private createFooter(el: HTMLElement): UDFFooter {
     const styles = this.computedStyles.get(el) || {};
+    const pageNumberSpec = el.getAttribute('data-page-number-spec')?.trim();
 
     return {
       type: 'footer',
       background: this.getColorInt(styles['background-color']),
       foreground: this.getColorInt(styles['color']),
+      ...(pageNumberSpec ? { pageNumberSpec } : {}),
       paragraphs: [this.createParagraph(el, this.getDecorationPieces(el))],
     };
   }

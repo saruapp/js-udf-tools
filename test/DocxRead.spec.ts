@@ -209,3 +209,86 @@ describe('docxToUdf', () => {
     );
   });
 });
+
+describe('w:pBdr alt kenarlık → footer (SPEC §9.5)', () => {
+  const bottomBorder =
+    '<w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1"/></w:pBdr></w:pPr>';
+
+  const docWith = (body: string) =>
+    `<?xml version="1.0"?>\n<w:document ${NAMESPACE}><w:body>${body}</w:body></w:document>`;
+
+  it('son anlamlı paragrafın alt kenarlığını footer pageNumber-spec’e eşler', async () => {
+    const bytes = await buildDocx({
+      document: docWith(
+        '<w:p><w:r><w:t>Govde paragrafi</w:t></w:r></w:p>' +
+          `<w:p>${bottomBorder}<w:r><w:t>Alt bilgi satiri</w:t></w:r></w:p>` +
+          '<w:p/>',
+      ),
+    });
+
+    const html = await docxToHtml(bytes);
+    expect(html).toContain('<footer data-page-number-spec="BSP32_2088">');
+    expect(html).toContain('Alt bilgi satiri');
+
+    const parsed = await parseUdf(await docxToUdf(bytes));
+    const footer = parsed.elements.find((element) => element.type === 'footer');
+    if (!footer || footer.type !== 'footer') throw new Error('footer yok');
+    expect(footer.pageNumberSpec).toBe('BSP32_2088');
+    const footerText = footer.paragraphs
+      .flatMap((paragraph) => paragraph.contents)
+      .map((content) => parsed.content.slice(content.startOffset, content.startOffset + content.length))
+      .join('');
+    expect(footerText).toContain('Alt bilgi satiri');
+
+    const bodyText = parsed.elements
+      .filter((element) => element.type === 'paragraph')
+      .flatMap((paragraph) => paragraph.contents)
+      .map((content) => parsed.content.slice(content.startOffset, content.startOffset + content.length))
+      .join(' ');
+    expect(bodyText).toContain('Govde paragrafi');
+    expect(bodyText).not.toContain('Alt bilgi satiri');
+  });
+
+  it('yalnız çizgi paragrafında boş footer yine pageNumber-spec taşır', async () => {
+    const bytes = await buildDocx({
+      document: docWith(
+        '<w:p><w:r><w:t>Govde</w:t></w:r></w:p>' + `<w:p>${bottomBorder}</w:p>`,
+      ),
+    });
+    const html = await docxToHtml(bytes);
+    expect(html).toContain('<footer data-page-number-spec="BSP32_2088">');
+    const parsed = await parseUdf(await docxToUdf(bytes));
+    const footer = parsed.elements.find((element) => element.type === 'footer');
+    if (!footer || footer.type !== 'footer') throw new Error('footer yok');
+    expect(footer.pageNumberSpec).toBe('BSP32_2088');
+  });
+
+  it('gövde ortası, top ve val=none kenarlıkları footer üretmez', async () => {
+    const mid = await buildDocx({
+      document: docWith(
+        `<w:p>${bottomBorder}<w:r><w:t>Orta</w:t></w:r></w:p>` +
+          '<w:p><w:r><w:t>Son</w:t></w:r></w:p>',
+      ),
+    });
+    const midHtml = await docxToHtml(mid);
+    expect(midHtml).not.toContain('<footer');
+    const midParsed = await parseUdf(await docxToUdf(mid));
+    expect(midParsed.elements.some((element) => element.type === 'footer')).toBe(false);
+
+    const topOnly = await buildDocx({
+      document: docWith(
+        '<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="6"/></w:pBdr></w:pPr>' +
+          '<w:r><w:t>Ust cizgi</w:t></w:r></w:p>',
+      ),
+    });
+    expect(await docxToHtml(topOnly)).not.toContain('<footer');
+
+    const noneVal = await buildDocx({
+      document: docWith(
+        '<w:p><w:pPr><w:pBdr><w:bottom w:val="none"/></w:pBdr></w:pPr>' +
+          '<w:r><w:t>Kenarliksiz</w:t></w:r></w:p>',
+      ),
+    });
+    expect(await docxToHtml(noneVal)).not.toContain('<footer');
+  });
+});

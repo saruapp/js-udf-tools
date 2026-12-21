@@ -1,3 +1,4 @@
+import JSZip from 'jszip';
 import { convertHtmlToUdfBytes } from '../src/adapters/browser';
 import type {
   UDFFooter,
@@ -108,5 +109,41 @@ describe('header/footer nested blocks', () => {
       .map((cell) => paragraphTexts(doc.content, cell.paragraphs ?? []))
       .join(' ');
     expect(tableText).toContain('ANTET');
+  });
+});
+
+describe('footer pageNumberSpec passthrough (SPEC §9.4)', () => {
+  it('HTML data-page-number-spec → UDF pageNumber-spec → render round-trip', async () => {
+    const bytes = await convertHtmlToUdfBytes(
+      '<p>Gövde</p><footer data-page-number-spec="BSP32_2088"><p>Alt bilgi</p></footer>',
+    );
+    const doc = await parseUdf(bytes);
+    const footer = doc.elements.find((item) => item.type === 'footer') as
+      | UDFFooter
+      | undefined;
+    expect(footer).toBeTruthy();
+    expect(footer!.pageNumberSpec).toBe('BSP32_2088');
+
+    const xml = await (await JSZip.loadAsync(bytes)).file('content.xml')!.async('string');
+    expect(xml).toContain('pageNumber-spec="BSP32_2088"');
+
+    const rendered = renderUdfHtml(doc, { layout: 'flow' });
+    expect(rendered).toContain('data-page-number-spec="BSP32_2088"');
+    expect(renderUdfDecorations(doc).footerHtml).toContain(
+      'data-page-number-spec="BSP32_2088"',
+    );
+  });
+
+  it('attribute yoksa pageNumber-spec yazılmaz', async () => {
+    const bytes = await convertHtmlToUdfBytes('<footer><p>Alt bilgi</p></footer>');
+    const doc = await parseUdf(bytes);
+    const footer = doc.elements.find((item) => item.type === 'footer') as
+      | UDFFooter
+      | undefined;
+    expect(footer?.pageNumberSpec).toBeUndefined();
+
+    const xml = await (await JSZip.loadAsync(bytes)).file('content.xml')!.async('string');
+    expect(xml).not.toContain('pageNumber-spec');
+    expect(renderUdfHtml(doc, { layout: 'flow' })).not.toContain('data-page-number-spec');
   });
 });

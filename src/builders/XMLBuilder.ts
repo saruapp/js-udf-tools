@@ -197,7 +197,9 @@ export class XMLBuilder {
   }
 
   private buildFooter(parent: any, f: UDFFooter) {
-    const footerElem = parent.ele('footer');
+    const attrs: Record<string, any> = {};
+    if (f.pageNumberSpec) attrs['pageNumber-spec'] = f.pageNumberSpec;
+    const footerElem = parent.ele('footer', attrs);
     for (const para of f.paragraphs) {
       this.buildParagraph(footerElem, para);
     }

@@ -137,6 +137,13 @@ describe('sanitizeEditorHtml', () => {
     expect(cleaned).toContain('tab-stops:36pt 105pt');
     expect(cleaned).toContain('class="udf-tab"');
   });
+
+  it('footer üzerindeki data-page-number-spec niteliğini korur (SPEC §9.4)', () => {
+    const cleaned = sanitizeEditorHtml(
+      '<footer data-page-number-spec="BSP32_2088"><p>Alt bilgi</p></footer>',
+    );
+    expect(cleaned).toContain('data-page-number-spec="BSP32_2088"');
+  });
 });
 
 describe('editorA4Css', () => {

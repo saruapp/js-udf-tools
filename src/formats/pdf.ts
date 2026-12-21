@@ -11,6 +11,38 @@ import { PdfParseError, PdfUnavailableError } from './pdf-errors';
  * `<image>` olarak yazılır. UDF üretimi mevcut yazıcıyı kullanır
  * (`htmlToUdfBytes`).
  *
+ * **Stil sentezi (SPEC §9, Rev 2026-12-21 (45)):**
+ * - **Alt bilgi çizgisi (önce çalışır):** `getOperatorList()` içinde
+ *   `constructPath` + `stroke` ile çizilmiş yatay segmentler (`|y1−y2| ≤ 1 pt`,
+ *   uzunluk `≥ 0.3 × sayfa genişliği`, `y ≤ 0.15 × sayfa yüksekliği`) taranır;
+ *   kriteri sağlayanların en üstteki (`max y`) seçilir. `baseline y < ruleY + 2`
+ *   olan metin satırları gövdeden çıkarılıp sayfa sonuna
+ *   `<footer data-page-number-spec="BSP32_2088">` yazılır (sol hizalı, aralık/tab
+ *   sentezi dışı). Kural yoksa footer üretilmez. `OPS`/`getOperatorList`
+ *   yoksa veya hata verirse tespit sessizce atlanır (fail-soft).
+ * - **Hizalama (footer sonrası gövde geometrisi):** `leftEdge` = min `x`,
+ *   `rightEdge` = max `x + width`, `contentWidth = rightEdge − leftEdge`. Sıra:
+ *   center (`width < 0.8×content` ve merkez farkı `≤ 6 pt`), right
+ *   (`rightEdge−lineRight ≤ 4 pt`, `lineLeft−leftEdge > 12 pt` ve sonraki satır
+ *   `leftEdge`'de kontinüasyon değil), justify (iki kenar `±4 pt`, `width ≥
+ *   0.6×content`), aksi halde left. `contentWidth < 50 pt` veya tek gövde satırı
+ *   → tüm satırlar left. → CSS `text-align`.
+ * - **Satır/paragraf aralığı:** sayfa adımı `step` = ardışık gövde satırı
+ *   `dy`'lerinin medyanı (`0 < dy ≤ 2.5×font boyutu`; aday yoksa
+ *   `max font boyutu × 1.2`). `dy ≤ 1.6×step` kontinüasyon, `>` paragraf kırılması.
+ *   Satır `line-height` çarpanı = `clamp(round2(gap / font), 0.8, 3)` (gap:
+ *   sonraki kontinüasyon dy'si, değilse önceki kontinüasyon dy'si, ikisi de
+ *   değilse `step`); `|mult − 1| ≥ 0.05` ise yazılır (→ `LineSpacing = mult − 1`).
+ *   Kırılmada `margin-top = min(72, roundPt(dy − step)) pt` (→ `SpaceBefore`);
+ *   sayfa ilk satırı ve footer satırları boşluk üretmez.
+ * - Satır başına `<p>` sözleşmesi, tab sentezi ve kalın/italik davranışı korunur.
+ *   Stiller `;` ile birleşir.
+ *
+ * **Bilinen sınırlar:** birden çok footer satırı mevcut `<footer>` HTML
+ * köprüsünde tek paragrafta birleşir; çok sayfalı PDF'te her sayfa ayrı
+ * `<footer>` üretebilir; `pageNumber-spec`'in görsel çizgi/sayfa numarası
+ * render'ı bu modülde yoktur (UYAP editörü/spec yorumu).
+ *
  * **OCR enjeksiyonu:** `ocr` verilmezse tesseract yüklenmez. Metinsiz sayfa
  * + `ocr` verilmişse sayfa PNG'ye çevrilip `ocr(png)` çağrılır
  * (`js-udf-tools/ocr` ile birlikte kullanılır).
@@ -126,22 +158,50 @@ export async function pdfToUdf(
       // Font nesneleri `commonObjs`'a operatör listesi işlenince düşer; kalın/italik
       // tespiti için operatör listesini metinden önce al (görsellerde yeniden kullan).
       const operators = await safeOperatorList(page);
-      const lines = textLinesOf(await page.getTextContent(), page);
-
-      if (lines.length === 0 && options.ocr && rasterizer) {
-        lines.push(...splitLines(await ocrPage(page, rasterizer, options.ocr)));
-      }
+      const footerRuleY = findFooterRuleY(operators, pdfjs, pageSizeOf(page));
+      const extracted = textLinesOf(await page.getTextContent(), page, footerRuleY);
 
       const pageBreak = index > 1 && options.pageBreaks !== false;
-      lines.forEach((line, lineIndex) => {
-        const styles: string[] = [];
-        if (lineIndex === 0 && pageBreak) styles.push('page-break-before: always');
-        if (line.tabStops.length > 0) {
-          styles.push(`tab-stops:${line.tabStops.map((stop) => `${stop}pt`).join(' ')}`);
+      const hasTextLayer = extracted.body.length > 0 || extracted.footer.length > 0;
+      if (!hasTextLayer && options.ocr && rasterizer) {
+        const ocrLines = splitLines(await ocrPage(page, rasterizer, options.ocr));
+        ocrLines.forEach((line, lineIndex) => {
+          const styles: string[] = [];
+          if (lineIndex === 0 && pageBreak) styles.push('page-break-before: always');
+          const style = styles.length > 0 ? ` style="${styles.join(';')}"` : '';
+          parts.push(`<p${style}>${line.html}</p>`);
+        });
+      } else {
+        const step = spacingStepOf(extracted.body);
+        const alignments = computeAlignments(extracted.body, step);
+        const synthesized = synthesizeLineStyles(extracted.body, step, alignments);
+        extracted.body.forEach((line, lineIndex) => {
+          const styles: string[] = [];
+          if (lineIndex === 0 && pageBreak) styles.push('page-break-before: always');
+          if (line.tabStops.length > 0) {
+            styles.push(`tab-stops:${line.tabStops.map((stop) => `${stop}pt`).join(' ')}`);
+          }
+          const lineStyle = synthesized[lineIndex];
+          if (lineStyle.alignment !== 0) {
+            styles.push(`text-align:${ALIGNMENT_NAMES[lineStyle.alignment]}`);
+          }
+          if (lineStyle.lineHeight !== undefined) {
+            styles.push(`line-height:${lineStyle.lineHeight}`);
+          }
+          if (lineStyle.marginTop !== undefined) {
+            styles.push(`margin-top:${lineStyle.marginTop}pt`);
+          }
+          const style = styles.length > 0 ? ` style="${styles.join(';')}"` : '';
+          parts.push(`<p${style}>${line.html}</p>`);
+        });
+        if (extracted.footer.length > 0) {
+          parts.push(
+            `<footer data-page-number-spec="${DEFAULT_FOOTER_PAGE_NUMBER_SPEC}">${extracted.footer
+              .map((line) => `<p>${line.html}</p>`)
+              .join('')}</footer>`,
+          );
         }
-        const style = styles.length > 0 ? ` style="${styles.join(';')}"` : '';
-        parts.push(`<p${style}>${line.html}</p>`);
-      });
+      }
 
       if (options.embedImages !== false && rasterizer) {
         for (const image of await imagesOf(page, pdfjs, operators)) {
@@ -183,6 +243,12 @@ interface PdfLine {
   y: number;
   html: string;
   tabStops: number[];
+  /** Satırın sol x kenarı (pt). */
+  left: number;
+  /** Satırın sağ x kenarı = son parçanın x + genişliği (pt). */
+  right: number;
+  /** Satırdaki en büyük font boyutu (pt). */
+  size: number;
 }
 
 const LINE_TOLERANCE = 2;
@@ -192,6 +258,36 @@ const TAB_GAP_FACTOR = 1.5;
 const TAB_MIN_FACTOR = 0.75;
 /** Aynı sütun sayılan x konumları arasındaki tolerans (pt). */
 const TAB_COLUMN_TOLERANCE = 3;
+
+/* ------------------------------------------- SPEC §9: stil sentezi sabitleri */
+
+const DEFAULT_FOOTER_PAGE_NUMBER_SPEC = 'BSP32_2088';
+
+const ALIGN_CENTER_TOLERANCE_PT = 6;
+const ALIGN_EDGE_TOLERANCE_PT = 4;
+const ALIGN_RIGHT_MIN_OFFSET_PT = 12;
+const ALIGN_CENTER_MAX_WIDTH_RATIO = 0.8;
+const JUSTIFY_MIN_WIDTH_RATIO = 0.6;
+const ALIGN_CONTINUATION_TOLERANCE_PT = 12;
+const ALIGN_MIN_CONTENT_WIDTH_PT = 50;
+
+const CONTINUATION_STEP_FACTOR = 1.6;
+const STEP_MEDIAN_DY_FACTOR = 2.5;
+const LINE_HEIGHT_MIN = 0.8;
+const LINE_HEIGHT_MAX = 3;
+const LINE_HEIGHT_EPSILON = 0.05;
+const MAX_PARAGRAPH_GAP_PT = 72;
+
+const FOOTER_RULE_MAX_SLOPE_PT = 1;
+const FOOTER_RULE_MIN_WIDTH_RATIO = 0.3;
+const FOOTER_RULE_MAX_Y_RATIO = 0.15;
+const FOOTER_ZONE_TOLERANCE_PT = 2;
+
+const ALIGNMENT_NAMES: Record<number, string> = {
+  1: 'center',
+  2: 'right',
+  3: 'justify',
+};
 
 async function safeOperatorList(
   page: PdfPageLike,
@@ -213,7 +309,11 @@ async function safeOperatorList(
  * - Birden çok satırda aynı x hizasına düşen büyük boşluklar **tab durağı**
  *   (TabSet) olur ve o konumdaki boşluk `\t`'ye çevrilir (heuristik).
  */
-function textLinesOf(content: PdfTextContentLike, page: PdfPageLike): PdfLine[] {
+function textLinesOf(
+  content: PdfTextContentLike,
+  page: PdfPageLike,
+  footerRuleY: number | null,
+): { body: PdfLine[]; footer: PdfLine[] } {
   const raw: PdfRun[] = content.items
     .filter((item) => typeof item.str === 'string' && item.str.length > 0)
     .map((item) => rawRunOf(item, content, page));
@@ -252,18 +352,38 @@ function textLinesOf(content: PdfTextContentLike, page: PdfPageLike): PdfLine[] 
     if (runs.length > 0) lineRuns.push({ y: group.y, runs });
   }
 
-  let leftEdge = Number.POSITIVE_INFINITY;
+  const bodyRuns: typeof lineRuns = [];
+  const footerRuns: typeof lineRuns = [];
   for (const line of lineRuns) {
+    if (footerRuleY !== null && line.y < footerRuleY + FOOTER_ZONE_TOLERANCE_PT) {
+      footerRuns.push(line);
+    } else {
+      bodyRuns.push(line);
+    }
+  }
+
+  let leftEdge = Number.POSITIVE_INFINITY;
+  for (const line of bodyRuns) {
     for (const run of line.runs) {
       if (Number.isFinite(run.x)) leftEdge = Math.min(leftEdge, run.x);
     }
   }
   if (!Number.isFinite(leftEdge)) leftEdge = 0;
 
-  const stopColumns = detectTabColumns(lineRuns, leftEdge);
+  const stopColumns = detectTabColumns(bodyRuns, leftEdge);
+  return {
+    body: renderLineRuns(bodyRuns, stopColumns, true),
+    footer: renderLineRuns(footerRuns, [], false),
+  };
+}
 
+function renderLineRuns(
+  lines: { y: number; runs: PdfRenderedRun[] }[],
+  stopColumns: { x: number; pos: number }[],
+  useTabs: boolean,
+): PdfLine[] {
   const rendered: PdfLine[] = [];
-  for (const line of lineRuns) {
+  for (const line of lines) {
     const runs = line.runs.map((run) => ({ ...run }));
     runs[0].str = runs[0].str.replace(/^\s+/, '');
     runs[runs.length - 1].str = runs[runs.length - 1].str.replace(/\s+$/, '');
@@ -276,11 +396,13 @@ function textLinesOf(content: PdfTextContentLike, page: PdfPageLike): PdfLine[] 
       if (previous) {
         const gap = run.x - previous.end;
         const fontSize = Math.max(previous.size, run.size, 1);
-        const stop = stopColumns.find(
-          (column) =>
-            Math.abs(column.x - run.x) <= TAB_COLUMN_TOLERANCE &&
-            gap >= Math.max(fontSize * TAB_MIN_FACTOR, 6),
-        );
+        const stop = useTabs
+          ? stopColumns.find(
+              (column) =>
+                Math.abs(column.x - run.x) <= TAB_COLUMN_TOLERANCE &&
+                gap >= Math.max(fontSize * TAB_MIN_FACTOR, 6),
+            )
+          : undefined;
         if (stop) {
           html += '<span class="udf-tab">&#9;</span>';
           usedStops.add(stop.pos);
@@ -296,14 +418,243 @@ function textLinesOf(content: PdfTextContentLike, page: PdfPageLike): PdfLine[] 
       previous = run;
     }
     if (html.length > 0) {
+      const left = runs[0].x;
+      const right = runs[runs.length - 1].end;
+      const size = runs.reduce((max, run) => Math.max(max, run.size), 0) || 12;
       rendered.push({
         y: line.y,
         html,
         tabStops: [...usedStops].sort((a, b) => a - b),
+        left,
+        right,
+        size,
       });
     }
   }
   return rendered;
+}
+
+/* ------------------------------------------- SPEC §9: stil sentezi yardımcıları */
+
+function pageSizeOf(page: PdfPageLike): { width: number; height: number } | null {
+  try {
+    const viewport = page.getViewport({ scale: 1 }) as {
+      width?: number;
+      height?: number;
+    } | null;
+    if (
+      viewport &&
+      typeof viewport.width === 'number' &&
+      typeof viewport.height === 'number' &&
+      Number.isFinite(viewport.width) &&
+      Number.isFinite(viewport.height) &&
+      viewport.width > 0 &&
+      viewport.height > 0
+    ) {
+      return { width: viewport.width, height: viewport.height };
+    }
+  } catch {
+    /* görünüm alınamadı */
+  }
+  return null;
+}
+
+/**
+ * Sayfa altındaki yatay `constructPath` + `stroke` çizgilerinden en üsttekinin
+ * y'sini döndürür (SPEC §9.4). Kaynak yoksa / hata verirse `null` (fail-soft).
+ */
+function findFooterRuleY(
+  operators: { fnArray: number[]; argsArray: unknown[][] } | null,
+  pdfjs: PdfJsModule,
+  size: { width: number; height: number } | null,
+): number | null {
+  if (!operators || !size || !pdfjs.OPS) return null;
+  const ops = pdfjs.OPS;
+  const constructPath = ops.constructPath;
+  const stroke = ops.stroke;
+  const moveTo = ops.moveTo;
+  const lineTo = ops.lineTo;
+  if (
+    constructPath === undefined ||
+    stroke === undefined ||
+    moveTo === undefined ||
+    lineTo === undefined
+  ) {
+    return null;
+  }
+  const curveTo = ops.curveTo;
+  const curveTo2 = ops.curveTo2;
+  const curveTo3 = ops.curveTo3;
+  const closePath = ops.closePath;
+  const minLength = size.width * FOOTER_RULE_MIN_WIDTH_RATIO;
+  const maxY = size.height * FOOTER_RULE_MAX_Y_RATIO;
+  let bestY: number | null = null;
+
+  for (let index = 0; index < operators.fnArray.length; index += 1) {
+    if (operators.fnArray[index] !== constructPath) continue;
+    if (operators.fnArray[index + 1] !== stroke) continue;
+    const args = operators.argsArray[index];
+    if (!Array.isArray(args) || args.length < 2) continue;
+    const pathOps = args[0];
+    const coords = args[1];
+    if (!Array.isArray(pathOps) || !Array.isArray(coords)) continue;
+    let ci = 0;
+    let cursor: { x: number; y: number } | null = null;
+    for (const op of pathOps as number[]) {
+      if (op === moveTo) {
+        const x = Number(coords[ci]);
+        const y = Number(coords[ci + 1]);
+        ci += 2;
+        cursor = Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+      } else if (op === lineTo) {
+        const nx = Number(coords[ci]);
+        const ny = Number(coords[ci + 1]);
+        ci += 2;
+        if (cursor && Number.isFinite(nx) && Number.isFinite(ny)) {
+          const y = (cursor.y + ny) / 2;
+          if (
+            Math.abs(cursor.y - ny) <= FOOTER_RULE_MAX_SLOPE_PT &&
+            Math.abs(nx - cursor.x) >= minLength &&
+            y <= maxY &&
+            (bestY === null || y > bestY)
+          ) {
+            bestY = y;
+          }
+          cursor = { x: nx, y: ny };
+        } else {
+          cursor = null;
+        }
+      } else if (op === curveTo || op === curveTo2 || op === curveTo3) {
+        ci += 6;
+        const ex = Number(coords[ci - 2]);
+        const ey = Number(coords[ci - 1]);
+        cursor = Number.isFinite(ex) && Number.isFinite(ey) ? { x: ex, y: ey } : null;
+      } else if (op === closePath) {
+        cursor = null;
+      } else {
+        cursor = null;
+      }
+    }
+  }
+  return bestY;
+}
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function clampValue(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+/** Sayfanın satır adımı medyanı (`step`); aday yoksa `max font × 1.2`. */
+function spacingStepOf(lines: PdfLine[]): number {
+  const candidates: number[] = [];
+  for (let index = 0; index + 1 < lines.length; index += 1) {
+    const dy = lines[index].y - lines[index + 1].y;
+    const maxSize = Math.max(lines[index].size, lines[index + 1].size, 1);
+    if (dy > 0 && dy <= STEP_MEDIAN_DY_FACTOR * maxSize) candidates.push(dy);
+  }
+  if (candidates.length > 0) return median(candidates);
+  const maxSize = lines.reduce((max, line) => Math.max(max, line.size), 0) || 12;
+  return maxSize * 1.2;
+}
+
+function isContinuationPair(lines: PdfLine[], index: number, step: number): boolean {
+  if (index < 0 || index + 1 >= lines.length) return false;
+  const dy = lines[index].y - lines[index + 1].y;
+  return dy > 0 && dy <= CONTINUATION_STEP_FACTOR * step;
+}
+
+function computeAlignments(lines: PdfLine[], step: number): number[] {
+  if (lines.length === 0) return [];
+  const leftEdge = Math.min(...lines.map((line) => line.left));
+  const rightEdge = Math.max(...lines.map((line) => line.right));
+  const contentWidth = rightEdge - leftEdge;
+  if (lines.length < 2 || contentWidth < ALIGN_MIN_CONTENT_WIDTH_PT) {
+    return lines.map(() => 0);
+  }
+  const centerX = (leftEdge + rightEdge) / 2;
+  return lines.map((line, index) => {
+    const width = line.right - line.left;
+    const centerDiff = Math.abs((line.left + line.right) / 2 - centerX);
+    if (
+      width < ALIGN_CENTER_MAX_WIDTH_RATIO * contentWidth &&
+      centerDiff <= ALIGN_CENTER_TOLERANCE_PT
+    ) {
+      return 1;
+    }
+    const next = lines[index + 1];
+    const nextIsContinuation =
+      next !== undefined &&
+      isContinuationPair(lines, index, step) &&
+      Math.abs(next.left - leftEdge) <= ALIGN_CONTINUATION_TOLERANCE_PT;
+    if (
+      rightEdge - line.right <= ALIGN_EDGE_TOLERANCE_PT &&
+      line.left - leftEdge > ALIGN_RIGHT_MIN_OFFSET_PT &&
+      !nextIsContinuation
+    ) {
+      return 2;
+    }
+    if (
+      line.left - leftEdge <= ALIGN_EDGE_TOLERANCE_PT &&
+      rightEdge - line.right <= ALIGN_EDGE_TOLERANCE_PT &&
+      width >= JUSTIFY_MIN_WIDTH_RATIO * contentWidth
+    ) {
+      return 3;
+    }
+    return 0;
+  });
+}
+
+interface LineStyleSynthesis {
+  alignment: number;
+  lineHeight?: number;
+  marginTop?: number;
+}
+
+function synthesizeLineStyles(
+  lines: PdfLine[],
+  step: number,
+  alignments: number[],
+): LineStyleSynthesis[] {
+  return lines.map((line, index) => {
+    const nextContinuation = isContinuationPair(lines, index, step);
+    const prevContinuation = isContinuationPair(lines, index - 1, step);
+    let gap: number;
+    let divisor: number;
+    if (nextContinuation) {
+      gap = lines[index].y - lines[index + 1].y;
+      divisor = Math.max(lines[index].size, lines[index + 1].size, 1);
+    } else if (prevContinuation) {
+      gap = lines[index - 1].y - lines[index].y;
+      divisor = Math.max(lines[index - 1].size, lines[index].size, 1);
+    } else {
+      gap = step;
+      divisor = Math.max(line.size, 1);
+    }
+    const multiplier = clampValue(round2(gap / divisor), LINE_HEIGHT_MIN, LINE_HEIGHT_MAX);
+    const lineHeight = Math.abs(multiplier - 1) >= LINE_HEIGHT_EPSILON ? multiplier : undefined;
+    let marginTop: number | undefined;
+    if (index > 0) {
+      const dyPrev = lines[index - 1].y - lines[index].y;
+      if (dyPrev > CONTINUATION_STEP_FACTOR * step) {
+        const value = Math.min(MAX_PARAGRAPH_GAP_PT, roundPt(Math.max(0, dyPrev - step)));
+        if (value > 0) marginTop = value;
+      }
+    }
+    return {
+      alignment: alignments[index] ?? 0,
+      ...(lineHeight !== undefined ? { lineHeight } : {}),
+      ...(marginTop !== undefined ? { marginTop } : {}),
+    };
+  });
 }
 
 function rawRunOf(item: PdfTextItemLike, content: PdfTextContentLike, page: PdfPageLike): PdfRun {
@@ -426,7 +777,14 @@ function splitLines(text: string): PdfLine[] {
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
-    .map((line) => ({ y: 0, html: escapeHtml(line), tabStops: [] }));
+    .map((line) => ({
+      y: 0,
+      html: escapeHtml(line),
+      tabStops: [],
+      left: 0,
+      right: 0,
+      size: 12,
+    }));
 }
 
 /** Sayfadaki gömülü raster görselleri toplar (hata → atlanır). */
