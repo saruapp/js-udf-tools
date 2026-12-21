@@ -18,4 +18,11 @@ export default defineConfig({
   sourcemap: true,
   clean: true,
   target: "es2020",
+  esbuildOptions(options, context) {
+    // CJS çıktıda `import()` yerine `require()` üret: Jest/CommonJS tüketicileri
+    // VM içinde native dynamic import çağıramaz (isteğe bağlı peer yükleme).
+    if (context.format === "cjs") {
+      options.supported = { ...options.supported, "dynamic-import": false };
+    }
+  },
 });
