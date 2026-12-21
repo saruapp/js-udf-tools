@@ -2,6 +2,11 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.10.2] — 2026-12-21
+
+### Değişenler
+- README ve CHANGELOG güncellendi: tüm giriş noktaları (browser/RN/docx/pdf/ocr/docx-read), monorepo kullanım örnekleri, PDF/DOCX stil derinliği ve bilinen sınırlar; npm paketine CHANGELOG.md eklendi. Çalışma zamanı değişikliği yok.
+
 ## [0.10.1] — 2026-12-21
 
 ### Düzeltmeler
@@ -276,3 +281,4 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.9.4]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.9.4
 [0.10.0]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.10.0
 [0.10.1]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.10.1
+[0.10.2]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.10.2
