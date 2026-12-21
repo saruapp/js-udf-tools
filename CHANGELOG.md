@@ -2,6 +2,11 @@
 
 - **Test:** Run bazlı `font-size`/`foreground` (HTML ↔ UDF) parite testleri ve başlık/alt bilgi fixture güncellemesi. Çalışma zamanı değişikliği yoktur; 0.8.6'daki `sanitize-html` pin ve önceki düzeltmeler dahildir.
 
+## [0.9.3] — 2026-12-21
+
+### Değişenler
+- CI Node 20 (turbodocx engines >=20); @turbodocx/html-to-docx optionalDependencies.
+
 ## [0.9.2] — 2026-12-21
 
 ### Değişenler
@@ -190,3 +195,4 @@
 [0.9.0]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.9.0
 [0.9.1]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.9.1
 [0.9.2]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.9.2
+[0.9.3]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.9.3
