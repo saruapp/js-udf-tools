@@ -197,6 +197,14 @@ function isAllowedImageSource(value: string): boolean {
   return /^data:image\/[a-z0-9.+-]+(?:;[^"'<>\s]+)?(?:;base64)?,[^"'<>\s]*$/i.test(value.trim());
 }
 
+/** Bağlantı adresi: yalnız http(s), mailto veya belge içi `#...` çapa. */
+export function isAllowedLinkHref(value: string): boolean {
+  const href = value.trim();
+  if (!href) return false;
+  if (href.startsWith('#')) return true;
+  return /^(https?:\/\/|mailto:)/i.test(href);
+}
+
 function sanitizeAttributes(
   tagName: string,
   attribs: Record<string, string>,
@@ -223,7 +231,7 @@ function sanitizeAttributes(
     }
     if (tag === 'a' && key === 'href') {
       const href = value.trim();
-      clean.href = href.startsWith('#') ? href : '#';
+      clean.href = isAllowedLinkHref(href) ? href : '#';
       continue;
     }
     clean[key] = value;
@@ -237,8 +245,8 @@ function sanitizeAttributes(
  * temizlik: betik/iframe/nesne/svg/math/base/form/input/link/meta/style ve
  * tüm `on*` olay öznitelikleri, `javascript:`/`vbscript:` adresleri atılır;
  * `img` yalnız `data:image/...` kaynağıyla kalır (uzak kaynak `#`'e düşer),
- * bağlantılar yalnız `#...` olabilir. Editörün sınıf/stil değerleri
- * allowlist'e göre filtrelenir.
+ * bağlantılar yalnız `http(s)://`, `mailto:` veya `#...` olabilir. Editörün
+ * sınıf/stil değerleri allowlist'e göre filtrelenir.
  */
 export function sanitizeEditorHtml(html: string): string {
   return sanitizeHtml(html, {
@@ -263,8 +271,8 @@ export function sanitizeEditorHtml(html: string): string {
       section: ['data-page'],
       div: ['data-page-break'],
     },
-    allowedSchemes: ['data'],
-    allowedSchemesByTag: { img: ['data'], a: [] },
+    allowedSchemes: ['data', 'http', 'https', 'mailto'],
+    allowedSchemesByTag: { img: ['data'], a: ['http', 'https', 'mailto'] },
     allowProtocolRelative: false,
     // Stil allowlist'i transformTags içinde satır bazında filtrelenir;
     // postcss'in yeniden biçimlendirmesi editör stilini bozmasın.

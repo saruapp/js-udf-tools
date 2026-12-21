@@ -5,7 +5,7 @@ import type {
   UDFParagraph,
   UDFTable,
 } from '../src/models/UDFElements';
-import { parseUdf } from '../src/parsers/UDFParser';
+import { parseUdf, renderUdfDecorations, renderUdfHtml } from '../src/parsers/UDFParser';
 
 function paragraphTexts(
   content: string,
@@ -59,6 +59,39 @@ describe('header/footer nested blocks', () => {
     expect(bodyText).toContain('Gövde metni');
     expect(bodyText).not.toContain('ÜST BİLGİ');
     expect(bodyText).not.toContain('SARU Arabuluculuk');
+  });
+
+  it('renderUdfDecorations başlık/altlığı Chromium şablonu olarak döner; flow gövdesinden çıkarılabilir', async () => {
+    const bytes = await convertHtmlToUdfBytes(
+      '<header><p>ÜST BİLGİ</p></header><p>Gövde metni</p><footer><p>ALT BİLGİ</p></footer>',
+    );
+    const doc = await parseUdf(bytes);
+
+    const decorations = renderUdfDecorations(doc);
+    expect(decorations.headerHtml).toContain('ÜST BİLGİ');
+    expect(decorations.headerHtml).not.toContain('Gövde metni');
+    expect(decorations.footerHtml).toContain('ALT BİLGİ');
+    expect(decorations.footerHtml).not.toContain('Gövde metni');
+
+    // Varsayılan flow: üst/alt bilgi gövdede kalır.
+    const inline = renderUdfHtml(doc, { layout: 'flow' });
+    expect(inline).toContain('ÜST BİLGİ');
+    expect(inline).toContain('ALT BİLGİ');
+
+    // PDF: şablonlarla her sayfada basılır; gövdede tekrarlanmaz.
+    const separated = renderUdfHtml(doc, {
+      layout: 'flow',
+      omitDecorations: true,
+    });
+    expect(separated).toContain('Gövde metni');
+    expect(separated).not.toContain('ÜST BİLGİ');
+    expect(separated).not.toContain('ALT BİLGİ');
+  });
+
+  it('üst/alt bilgi yoksa şablonlar boş döner', async () => {
+    const bytes = await convertHtmlToUdfBytes('<p>Yalnız gövde</p>');
+    const decorations = renderUdfDecorations(await parseUdf(bytes));
+    expect(decorations).toEqual({ headerHtml: '', footerHtml: '' });
   });
 
   it('keeps letterhead table (<header><table>) as a body table', async () => {

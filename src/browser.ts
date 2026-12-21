@@ -5,7 +5,13 @@
  * `js-udf-tools/browser` yolunu kullanmalıdır.
  */
 export { UDFConverter } from './core/UDFConverter';
-export { parseUdf, renderUdfHtml, type ParsedUdfDocument } from './parsers/UDFParser';
+export {
+  parseUdf,
+  renderUdfDecorations,
+  renderUdfHtml,
+  type ParsedUdfDocument,
+  type UdfDecorations,
+} from './parsers/UDFParser';
 export {
   parseTabStops,
   parseTabStopList,

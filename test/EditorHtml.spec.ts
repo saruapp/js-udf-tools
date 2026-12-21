@@ -59,6 +59,19 @@ describe('sanitizeEditorHtml', () => {
     expect(cleaned).not.toContain('javascript:');
   });
 
+  it('http(s) ve mailto bağlantılarını korur, tehlikeli şemaları # yapar', () => {
+    const cleaned = sanitizeEditorHtml(
+      '<p><a href="https://saruapp.tech/x" target="_blank" rel="noopener">git</a> ' +
+        '<a href="mailto:destek@saruapp.tech">mail</a> ' +
+        '<a href="javascript:alert(1)">x</a> ' +
+        '<a href="data:text/html,evil">y</a></p>',
+    );
+    expect(cleaned).toContain('href="https://saruapp.tech/x"');
+    expect(cleaned).toContain('href="mailto:destek@saruapp.tech"');
+    expect(cleaned).not.toContain('javascript:');
+    expect(cleaned).not.toContain('data:text/html');
+  });
+
   it('tek tırnaklı uzak kaynağı ve # bağlantısını doğru ele alır', () => {
     const cleaned = sanitizeEditorHtml(
       "<img src='http://evil/x.png'><a href='#bolum'>git</a>",

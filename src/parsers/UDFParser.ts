@@ -593,6 +593,14 @@ export interface RenderUdfHtmlOptions {
   /** `flow` (varsayılan) = akış/PDF; `paper` = ekran için A4 kâğıt düzeni. */
   layout?: 'flow' | 'paper';
   /**
+   * `flow` düzeninde `<header>`/`<footer>` bloklarını gövde HTML'inden çıkar.
+   *
+   * PDF üretimi bunları Chromium'un `headerTemplate`/`footerTemplate`
+   * seçenekleriyle **her sayfada** basar (`renderUdfDecorations`); gövdede
+   * kalırlarsa yalnız ilk/son sayfada görünürler. Varsayılan `false`.
+   */
+  omitDecorations?: boolean;
+  /**
    * Sayfa ayrımı (Rev 2026-12-13).
    *
    * - `layout: 'paper'` → varsayılan `true`: gövde, tahmini yüksekliğe göre
@@ -689,6 +697,8 @@ img{max-width:100%}
 </html>`;
   }
 
+  const inlineDecorations = options.omitDecorations !== true;
+
   // `flow` + `paginate:true`: tahmini sayfa sınırlarına açık kesme koy.
   if (options.paginate === true) {
     const pages = paginateDocument(doc);
@@ -710,10 +720,11 @@ table{border-collapse:collapse;width:100%}
 td{border:0.5pt solid #000;padding:2pt 4pt;vertical-align:top}
 .udf-tab{white-space:pre}
 img{max-width:100%}
+a{color:#0b5cad;text-decoration:underline}
 </style>
 </head>
 <body>
-${headers}${joined}${footers}
+${inlineDecorations ? `${headers}${joined}${footers}` : joined}
 </body>
 </html>`;
   }
@@ -733,12 +744,66 @@ table{border-collapse:collapse;width:100%}
 td{border:0.5pt solid #000;padding:2pt 4pt;vertical-align:top}
 .udf-tab{white-space:pre}
 img{max-width:100%}
+a{color:#0b5cad;text-decoration:underline}
 </style>
 </head>
 <body>
-${headers}${body}${footers}
+${inlineDecorations ? `${headers}${body}${footers}` : body}
 </body>
 </html>`;
+}
+
+/** Chromium PDF `headerTemplate`/`footerTemplate` için UDF üst/alt bilgi HTML'i. */
+export interface UdfDecorations {
+  headerHtml: string;
+  footerHtml: string;
+}
+
+function renderDecorationTemplate(
+  doc: ParsedUdfDocument,
+  styles: Map<string, UDFStyle>,
+  kind: 'header' | 'footer',
+): string {
+  const blocks = doc.elements
+    .filter(
+      (element): element is UDFHeader | UDFFooter =>
+        element.type === kind,
+    )
+    .map((block) => renderElements(doc, styles, block.paragraphs, true))
+    .filter((content) => content.trim().length > 0);
+  if (blocks.length === 0) return '';
+  const bodyStyle =
+    "width:100%;margin:0;padding:0;font-family:'Times New Roman','Liberation Serif',Tinos,serif;font-size:12pt;line-height:1;color:#000;-webkit-print-color-adjust:exact";
+  return `<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;width:100%}
+body{font-family:'Times New Roman','Liberation Serif',Tinos,serif;font-size:12pt;line-height:1;color:#000;-webkit-print-color-adjust:exact}
+p{margin:0;white-space:pre-wrap}
+table{border-collapse:collapse;width:100%}
+td{border:0.5pt solid #000;padding:2pt 4pt;vertical-align:top}
+.udf-tab{white-space:pre}
+img{max-width:100%}
+a{color:#0b5cad;text-decoration:underline}
+</style>
+</head>
+<body style="${bodyStyle}">${blocks.join('')}</body>
+</html>`;
+}
+
+/**
+ * UDF üst/alt bilgilerini Chromium `headerTemplate`/`footerTemplate` HTML'i
+ * olarak döner. İlgili blok yoksa alan boş dizedir.
+ */
+export function renderUdfDecorations(doc: ParsedUdfDocument): UdfDecorations {
+  const styles = styleMap(doc.styles);
+  return {
+    headerHtml: renderDecorationTemplate(doc, styles, 'header'),
+    footerHtml: renderDecorationTemplate(doc, styles, 'footer'),
+  };
 }
 
 /** Ekran (A4 kâğıt) için sayfa kenar boşlukları: UDF pt → CSS px. */

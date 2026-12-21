@@ -49,6 +49,7 @@ export function a4BaseCss(
     'table { border-collapse: collapse; width: 100%; }',
     'td, th { border: 1px solid #000; padding: 4pt; overflow-wrap: anywhere; word-break: normal; }',
     'img { max-width: 100%; }',
+    'a { color: #0b5cad; text-decoration: underline; }',
   ].join('\n');
 }
 
