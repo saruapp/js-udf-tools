@@ -1,6 +1,8 @@
 # js-udf-tools
 
-HTML dokümanlarını **UYAP UDF** (Ulusal Yargı Ağı Projesi Doküman Formatı) formatına dönüştüren TypeScript kütüphanesi.
+**UYAP UDF** (Ulusal Yargı Ağı Projesi Doküman Formatı) dönüştürme kütüphanesi:
+HTML ↔ UDF, PDF → UDF, DOCX → UDF ve HTML → DOCX — Node.js, tarayıcı ve
+React Native (Expo) için.
 
 Avukatlar, arabulucular ve hukuk yazılımı geliştiricileri için.
 
@@ -13,232 +15,253 @@ Avukatlar, arabulucular ve hukuk yazılımı geliştiricileri için.
 
 ## UDF Nedir?
 
-UDF, Türkiye'deki mahkeme ve arabuluculuk sistemlerinin (UYAP) kabul ettiği resmi doküman formatıdır. Teknik olarak içinde `content.xml` barındıran bir **ZIP arşividir**. XML içinde metinler, stiller, tablolar ve resimler özel bir şema ile tanımlanır.
+UDF, Türkiye'deki mahkeme ve arabuluculuk sistemlerinin (UYAP) kabul ettiği resmi
+doküman formatıdır. Teknik olarak içinde `content.xml` barındıran bir **ZIP
+arşividir**. XML içinde metinler, stiller, tablolar ve resimler özel bir şema ile
+tanımlanır.
 
-UDF'i elle yazmak neredeyse imkansızdır — metinler tek bir CDATA bloğunda tutulur, her paragraf ve satır içi stil `startOffset` / `length` ile bu bloğa referans verir. Bu kütüphane, HTML'den otomatik UDF üreterek bu karmaşıklığı ortadan kaldırır.
+UDF'i elle yazmak neredeyse imkansızdır — metinler tek bir CDATA bloğunda tutulur,
+her paragraf ve satır içi stil `startOffset` / `length` ile bu bloğa referans verir.
+Bu kütüphane HTML/PDF/DOCX → UDF ve UDF → HTML dönüşümlerini tek yerde toplar.
+
+---
 
 ## Kurulum
 
 ```bash
 npm install js-udf-tools
+# veya
+pnpm add js-udf-tools
 ```
 
-Node.js ve React Native dosya sistemi adaptörleri **pakete dahildir** — ayrıca kurulum gerekmez.
+Kök giriş ve `./browser` ağır bağımlılık (pdfjs, tesseract, turbodocx, fs)
+içermez. Dönüşüm motorları **isteğe bağlı peer** olarak yalnız ilgili alt
+girişte yüklenir:
 
-> React Native kullanıyorsanız `expo-file-system` opsiyonel peer dependency'dir. Sadece `/rn` import'unu kullanıyorsanız kurmanız gerekir.
+| Bağımlılık | Yükleyen giriş | Kurulu değilse |
+|---|---|---|
+| `pdfjs-dist` (`>=3.11`) | `js-udf-tools/pdf` | `PdfUnavailableError` |
+| `tesseract.js` (`>=5`) | `js-udf-tools/ocr` | `OcrUnavailableError` |
+| `@turbodocx/html-to-docx` (`>=1.24.0`) | `js-udf-tools/docx` | `DocxUnavailableError` |
+| `canvas` (`>=2`) | Node'da `./pdf` rasterleştirme / OCR | görsel/OCR atlanır |
+| `expo-file-system` (`>=19`) | `js-udf-tools/rn` | — |
+
+### Giriş noktaları
+
+| Giriş | İçerik | Ortam |
+|---|---|---|
+| `js-udf-tools` | `UDFConverter`, `parseUdf`, `renderUdfHtml`, `htmlToUdfBytes`, `udfToHtml`, editör boru hattı, tab durakları, marj yardımcıları | Node.js (+ her yer) |
+| `js-udf-tools/browser` | Aynı çekirdek + `BrowserFileSystem`, `convertHtmlToUdfBytes`, `convertHtmlToUdfBlob`; `fs` yok | Tarayıcı / Web Worker |
+| `js-udf-tools/rn` | `RNFileSystem` | React Native / Expo |
+| `js-udf-tools/docx` | `renderHtmlToDocx`, `DocxUnavailableError` | Node + tarayıcı |
+| `js-udf-tools/pdf` | `pdfToUdf`, `PdfParseError`, `PdfUnavailableError` | Node + tarayıcı + Worker |
+| `js-udf-tools/ocr` | `recognizeText`, `OcrUnavailableError` | Node + tarayıcı |
+| `js-udf-tools/docx-read` | `docxToHtml`, `docxToUdf`, `DocxReadError` | Node + tarayıcı |
+| `js-udf-tools/interfaces` | `IFileSystem`, `IFile` tipleri | — |
+
+> `pdfToUdf`, `recognizeText` ve `docxToUdf` dönüşümlerinin tamamı istemcide de
+> çalışır; dosyalar sunucuya gitmek zorunda değildir.
 
 ---
 
 ## Kullanım
 
-### Basit Paragraf
+Aşağıdaki örnekler bu kütüphanenin monorepoda kullanıldığı gerçek akışlardan
+alınmıştır: backend belge üretimi, web portal, UDF Editör sitesi, şablon paketi
+ve mobil uygulama.
+
+### 1. Node.js: HTML → UDF dosyasına yazma
 
 ```typescript
 import { UDFConverter, NodeFileSystem } from 'js-udf-tools';
 
 const converter = new UDFConverter(new NodeFileSystem());
 
-const html = '<p>Merhaba Dünya</p>';
-const file = await converter.convert(html, 'cikti.udf');
-
-console.log(`UDF oluşturuldu: ${file.size} byte`);
-```
-
-### Stil Bloklu Doküman
-
-```typescript
 const html = `
 <style>
   .baslik { text-align: center; font-size: 16pt; font-weight: bold; }
   .madde  { margin-left: 36pt; text-indent: -36pt; font-size: 12pt; }
 </style>
-
 <p class="baslik">ARABULUCULUK SON TUTANAĞI</p>
-<p class="madde">1. Arabuluculuk süreci, tarafların başvurusu üzerine başlatılmıştır.</p>
-<p class="madde">2. Taraflar 12.06.2025 tarihinde bir araya gelmiştir.</p>
-<p class="madde">3. Toplantı sonucunda taraflar anlaşmaya varmıştır.</p>
+<p class="madde">1. Arabuluculuk süreci tarafların başvurusu üzerine başlatılmıştır.</p>
 `;
 
-const file = await converter.convert(html, 'tutanak.udf');
-```
-
-### Liste
-
-```typescript
-// Maddeli liste
-const htmlBulleted = `
-<ul>
-  <li>Kimlik fotokopisi</li>
-  <li>Vekaletname aslı</li>
-  <li>Dava dilekçesi</li>
-</ul>
-`;
-
-// Numaralı liste
-const htmlNumbered = `
-<ol>
-  <li>Arabuluculuk başvurusu yapılır.</li>
-  <li>Taraflara davetiye gönderilir.</li>
-  <li>İlk toplantı gerçekleştirilir.</li>
-</ol>
-`;
-```
-
-### Tablo
-
-```typescript
-const html = `
-<table>
-  <tr>
-    <th style="background-color:#ccc">Ad Soyad</th>
-    <th style="background-color:#ccc">TC Kimlik No</th>
-    <th style="background-color:#ccc">Rol</th>
-  </tr>
-  <tr>
-    <td>Ali Veli</td>
-    <td>12345678901</td>
-    <td>Başvuran</td>
-  </tr>
-  <tr>
-    <td>Ayşe Fatma</td>
-    <td>10987654321</td>
-    <td>Karşı Taraf</td>
-  </tr>
-</table>
-`;
-```
-
-### Resim (Base64)
-
-```html
-<p>
-  <img
-    src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAUA..."
-    width="150"
-    height="80"
-    alt="Logo"
-  />
-</p>
-```
-
-### Resim (Dosya Yolu)
-
-```typescript
-const html = '<p><img src="logo.png" width="150" height="80" alt="Logo" /></p>';
-
-const file = await converter.convert(html, 'cikti.udf', {
-  resourceDir: './assets', // <img> dosyalarının bulunduğu dizin
+const file = await converter.convert(html, 'tutanak.udf', {
+  pageSize: 'A4', // çıktı her zaman A4 (mediaSizeName="1")
+  margins: { top: 56.69, bottom: 56.69, left: 70.86, right: 70.86 }, // punto
+  resourceDir: './assets', // göreli <img src="..."> yolları için baz dizin
 });
+console.log(`UDF oluşturuldu: ${file.size} byte`);
 ```
 
-`resourceDir` verildiğinde, göreli dosya yolları otomatik olarak base64 data URI'ye çevrilir.
+> `UDFConverter.convert` kenar boşluklarını **pt** alır (varsayılan `42.525pt`).
+> Aşağıdaki yeni `htmlToUdfBytes` ailesi **cm** kullanır.
 
-> Resimler UDF içinde `<paragraph>` ile sarılmalıdır. Kütüphane `<img>` etiketini otomatik olarak `<paragraph><image>...</image></paragraph>` yapısına dönüştürür.
+### 2. Bellekte HTML → UDF (backend / sunucu / şablon)
 
-### Başlık ve Altlık
+Geçici dosya açmadan UDF baytları üretir. Backend `JsUdfConverter` adaptörü ve
+`document-templates` bu yolu kullanır:
 
 ```typescript
-const html = `
-<header>
-  <p style="text-align:center; font-size:10pt; color:#555">
-    T.C. İstanbul Arabuluculuk Bürosu — Gizli Belge
-  </p>
-</header>
+import { htmlToUdfBytes } from 'js-udf-tools'; // Node
+// tarayıcıda: import { htmlToUdfBytes } from 'js-udf-tools/browser';
 
-<p>Ana içerik metni burada yer alır...</p>
-
-<footer>
-  <p style="text-align:right; font-size:9pt; color:#888">Sayfa 1</p>
-</footer>
-`;
-```
-
-Üstbilgi (`<header>`) her sayfanın başında, altbilgi (`<footer>`) her sayfanın sonunda tekrarlanır.
-
-### Sayfa Sonu
-
-```html
-<p>Birinci sayfanın son paragrafı.</p>
-
-<div style="page-break-before:always"></div>
-
-<p>İkinci sayfanın ilk paragrafı.</p>
-```
-
-### Sayfa Ayarları
-
-```typescript
-const file = await converter.convert(html, 'cikti.udf', {
-  pageSize: 'A4',       // geriye dönük uyumluluk; çıktı her zaman A4 (mediaSizeName="1")
-  margins: {
-    top: 56.69,          // punto cinsinden
-    bottom: 56.69,
-    left: 70.86,
-    right: 70.86,
-  },
+const bytes = await htmlToUdfBytes(html, {
+  margins: { top: 2.5, right: 1.5, bottom: 2.5, left: 1.5 }, // cm
 });
+
+// Şablon HTML'i → UDF → kenar boşluklarını geri okuma (document-templates deseni)
+import { parseUdf, udfMarginsCm } from 'js-udf-tools/browser';
+const document = await parseUdf(await htmlToUdfBytes(fullTemplateHtml));
+const margins = udfMarginsCm(document.properties.pageFormat); // cm, 2 ondalık
 ```
 
-### UDF → HTML (Görüntüleme / PDF)
+### 3. UDF → HTML / PDF / görüntüleyici
 
-Var olan bir `.udf` dosyasını okuyup bağımsız (self-contained) bir HTML dokümanına
-dönüştürebilirsiniz. Portal UDF görüntüleyici ve UDF → PDF (headless Chromium)
-akışları bu çıktıyı kullanır.
+Var olan `.udf` dosyasını bağımsız (self-contained) HTML'e çevirir. Portal
+görüntüleyici, backend UDF → PDF (headless Chromium) ve UDF Editör içe aktarma
+bu çıktıyı kullanır:
 
 ```typescript
 import { readFile } from 'node:fs/promises';
-import { parseUdf, renderUdfHtml } from 'js-udf-tools';
+import {
+  parseUdf,
+  renderUdfHtml,
+  renderUdfDecorations,
+  udfMarginsCm,
+} from 'js-udf-tools';
 
 const doc = await parseUdf(await readFile('tutanak.udf'));
 
 doc.template.format_id; // şablon meta bilgisi
 doc.content;            // ortak CDATA metin havuzu
-doc.elements;           // paragraph / table / image / page-break…
+doc.elements;           // paragraph / table / image / page-break / header / footer
 doc.styles;             // stil tanımları
+doc.properties.pageFormat; // marjlar + A4
 
-const html = renderUdfHtml(doc); // inline CSS + data-URI resimler içeren tam HTML
-const paper = renderUdfHtml(doc, { layout: 'paper' }); // ekran için A4 kâğıt görünümü
+const html = renderUdfHtml(doc); // flow (akış) — PDF/dönüştürücüler için
+const paper = renderUdfHtml(doc, { layout: 'paper' }); // ekran için A4 kağıt
 ```
 
-`layout` seçenekleri:
-- `'flow'` (varsayılan): akış düzeni — PDF dönüşümü (headless Chromium) bu çıktıyı kullanır.
-- `'paper'`: ekran için A4 kâğıt (`.udf-page`, sayfa kenar boşlukları, gölge). Dar
-  kapsayıcıda (telefon tarayıcısı veya RN WebView) `zoom` ile orantılı küçülür; **betik
-  gerektirmez**, `sandbox` iframe'de güvenle kullanılır.
+`renderUdfHtml(doc, options?)` seçenekleri:
 
-Çıktı **gerçekten self-contained** (0.3.2): her paragraf açık `line-height`
-(varsayılan `1.15`) ve `margin-top`/`margin-bottom` (varsayılan `0pt`) taşır. Böylece
-yalnız inline CSS okuyan tüketiciler (ör. DOCX dönüştürücüleri, RN WebView) `<style>`
-varsayılanlarını kaçırmaz; aynı HTML her yerde aynı satır metrikleriyle dizilir.
-Bu değişiklik **UDF yazıcısını etkilemez** (üretilen `content.xml` aynı; UYAP editörü
-dosyayı açar).
+| Seçenek | Varsayılan | Açıklama |
+|---|---|---|
+| `layout` | `'flow'` | `'flow'` akış/PDF; `'paper'` ekran A4 (`.udf-page`, padding, `zoom` ile sığdırma) |
+| `paginate` | `paper`: `true`, `flow`: `false` | Tahmini A4 yüksekliğine göre çok sayfalı `.udf-page` bölme; açık `<page-break>` öncelikli |
+| `expandTabs` | `false` | `TabSet` duraklarını tarayıcıda ölçen betiği gömer (`data-tab-stops`) |
+| `omitDecorations` | `false` | `flow` düzeninde `<header>`/`<footer>` bloklarını gövdeden çıkarır (Chromium şablonları için) |
 
-Sayfa ayrımı (`paginate`, 0.3.1):
-- `paper` düzeninde **varsayılan açık**: gövde, tahmini yükseklik modeline göre birden
-  çok `.udf-page` bloğuna bölünür (her sayfada üstbilgi/altbilgi tekrarı, yazdırmada
-  `break-after: page`). Açık `<page-break>` elemanı her zaman kesme noktasıdır.
-- `flow` düzeninde **varsayılan kapalı**: PDF/DOCX sayfalamasını Chromium/Word yapar;
-  tahmini kesme eklemek çift sayfalama üretirdi. `paginate: true` ile akış düzeninde de
-  tahmini kesme noktaları eklenir.
+Üst/alt bilgileri Chromium'un `headerTemplate`/`footerTemplate` seçeneklerine
+vermek için:
 
 ```typescript
-renderUdfHtml(doc);                                  // akış (değişmez)
-renderUdfHtml(doc, { layout: 'paper' });             // çok sayfalı A4
-renderUdfHtml(doc, { layout: 'paper', paginate: false }); // tek uzun sayfa (geri uyum)
+const decorations = renderUdfDecorations(doc);
+// { headerHtml: '<!doctype html>…', footerHtml: '<!doctype html>…' } — yoksa ''
+
+// UDF pageFormat marjları cm cinsinden (PDF kenar boşlukları için):
+const margins = udfMarginsCm(doc.properties.pageFormat);
 ```
 
-- `parseUdf` bilinmeyen UDF elemanlarını sessizce atlar (fail-soft); UDF olmayan
-  girdide Türkçe mesajla hata fırlatır.
-- `renderUdfHtml` çıktısı iframe (`sandbox`) veya headless tarayıcıda güvenle
-  kullanılabilir; yazdırma için `@page` kuralları sayfa ayarlarından üretilir.
+`renderUdfHtml` her paragrafta açık `line-height` ve
+`margin-top`/`margin-bottom` taşır: yalnız inline CSS okuyan tüketiciler (DOCX
+dönüştürücüleri, RN WebView) `<style>` varsayılanlarını kaçırmaz. Çıktı
+`<!doctype html>` ile başlar, inline CSS + data-URI resimler içerir; iframe
+(`sandbox`) veya headless tarayıcıda güvenle kullanılır.
 
-### HTML → DOCX (`js-udf-tools/docx`)
+Footer `pageNumberSpec` alanı (`pageNumber-spec`, ör. `BSP32_2088`) UDF
+modelinde korunur ve HTML çıktısında `data-page-number-spec` niteliği olarak
+yazılır. **Görsel çizgi/sayfa numarası render'ı kütüphanede yoktur** (UYAP
+editörü/spec yorumu; bkz. Sınırlamalar).
 
-DOCX üretimi ayrı bir giriş noktasındadır; `@turbodocx/html-to-docx`
-**isteğe bağlı peer bağımlılıktır** (yalnız DOCX üretenler kurar).
+### 4. Editör boru hattı: temizle → A4 sar → UDF
+
+Editör HTML'i güvenlik temizliğinden geçirilir, editör A4 CSS'iyle sarılır ve
+UDF'e yazılır. Backend `editor-export` ve `udf-editor` paketi aynı boru hattını
+kullanır:
+
+```typescript
+import {
+  DOCUMENT_SPACING,
+  sanitizeEditorHtml,
+  wrapEditorHtml,
+  htmlToUdfBytes,
+} from 'js-udf-tools'; // tarayıcıda 'js-udf-tools/browser'
+
+const margins = { top: 2.5, right: 1.5, bottom: 2.5, left: 1.5 }; // cm
+const prepared = wrapEditorHtml(
+  sanitizeEditorHtml(rawEditorHtml),
+  margins,
+  DOCUMENT_SPACING, // { lineHeight: 1, paragraphSpacingPt: 6 }
+);
+const udf = await htmlToUdfBytes(prepared, { margins });
+```
+
+- `sanitizeEditorHtml(html)` — `sanitize-html` izinli listesiyle temizler
+  (`script`/`iframe`/`object`/`embed`/`svg`/`style`, `on*`, `javascript:` ve
+  `data:` dışı img kaynakları atılır; editör sınıf/stilleri süzülür; footer
+  `data-page-number-spec` korunur).
+- `editorA4Css(margins)` — iş-belgesi sınıfları (`.title`, `.bold`, `.italic`,
+  `.underline`, `.party`, `.subheading`, `.signature`, `.kvkk`, sayfa
+  sarmalayıcı `section[data-page]`…).
+- `wrapEditorHtml(html, margins, spacing?)` — `a4BaseCss` + `editorA4Css` ile
+  tam A4 belgesi üretir; HTML zaten `<html>` içeriyorsa dokunmaz.
+- `wrapA4Html(html, options?)` — taban A4 sarma (`margins`, `css`, `lang`,
+  `lineHeight`, `paragraphSpacingPt`); `a4BaseCss(margins, options?)` yalnız CSS.
+- `DOCUMENT_SPACING` = `{ lineHeight: 1, paragraphSpacingPt: 6 }`: tek satırlık
+  belgeler için hazır aralık. Kütüphane varsayılanları farklıdır
+  (`lineHeight: 1.5`, `paragraphSpacingPt: 6`).
+
+UDF'i editöre geri yükleme:
+
+```typescript
+import { parseUdf, renderUdfHtml } from 'js-udf-tools/browser';
+
+const document = await parseUdf(udfBytes);
+const html = renderUdfHtml(document, { layout: 'flow' });
+// html'den gövde + @page kenar boşlukları alınır (udf-editor importUdfDocument deseni)
+```
+
+### 5. Tab durakları (`TabSet`)
+
+UDF `TabSet` mutlak tab duraklarını (pt) taşır. HTML'de iki kaynak kabul edilir:
+`style="tab-stops: 105pt 180pt"` veya `data-tab-stops="105pt 180pt"`; metindeki
+`\t` / `&#9;` `<tab/>` elemanı olur.
+
+```typescript
+import {
+  expandUdfTabStops,
+  injectTabStopScript,
+  parseTabStops,
+  parseTabStopsFull,
+  tabSetToWordTabStops,
+} from 'js-udf-tools'; // tarayıcıda 'js-udf-tools/browser'
+
+// Tarayıcı/Chromium: paragraf genişliğini ölçüp sekmeleri mutlak konuma oturtur
+expandUdfTabStops(document);
+
+// HTML'e gömülebilir betik (headless PDF üretiminde):
+const pdfHtml = injectTabStopScript(html);
+
+// Düz pt listesi / hizalama+leader bilgisi / OOXML w:tabs eşlemesi:
+parseTabStops('105.0:0:0,180.0:0:0');        // [105, 180]
+parseTabStopsFull('221.0:2:0');              // [{ pos: 221, align: 'right', leader: 'none' }]
+tabSetToWordTabStops('165.0:0:0');           // [OOXML w:tab tanımı] (1pt = 20 twip)
+```
+
+- `renderUdfHtml(doc, { expandTabs: true })` betiği kendisi gömer.
+- `udfToHtml(bytes)` `expandTabs: true` ile gelir (kapatmak için
+  `udfToHtml(bytes, { expandTabs: false })`).
+- HTML → DOCX (`renderHtmlToDocx`) `data-tab-stops`/`tab-stops` duraklarını
+  `w:tabs` olarak korur (`injectTabStopMarkers` / `applyTabStopMarkers`).
+
+### 6. HTML → DOCX (`js-udf-tools/docx`)
+
+`@turbodocx/html-to-docx` **isteğe bağlı peer bağımlılıktır** (yalnız DOCX
+üretenler kurar):
 
 ```bash
-pnpm add js-udf-tools @turbodocx/html-to-docx
+npm install js-udf-tools @turbodocx/html-to-docx
 ```
 
 ```typescript
@@ -251,72 +274,153 @@ const bytes = await renderHtmlToDocx(html, {
 ```
 
 - A4 + `browserLayout`; `page-break-*`/`break-*` → OOXML sayfa sonu.
-- UDF `TabSet` durakları (`data-tab-stops` veya `tab-stops` stili) **korunur**:
-  OOXML `w:tabs` olarak yazılır (`:` kolonları hizalanır).
-- Paket kurulu değilse `DocxUnavailableError` fırlatır (sessiz çökme yok).
-- Kenar boşlukları kütüphane girişlerinde **cm**'dir; pt/twip dönüşümü içeridedir.
+- Editör/şablon `<style>` sınıfları ön-işlemle inline stile açılır: `.title`,
+  `.bold`, `.bold-italic`, `.underline`, `.right-bold`… → `w:b`/`w:i`/`w:u`/
+  `w:jc`; `font-weight:700` → kalın, `font-style:italic` → `<em>`,
+  `text-decoration` → `<u>`/`<s>`, `vertical-align: super/sub` → `<sup>/<sub>`.
+- UDF `TabSet` durakları (`data-tab-stops` / `tab-stops`) `w:tabs` olarak yazılır
+  (`:` kolonları hizalanır).
+- Paket kurulu değilse `DocxUnavailableError` fırlatır; giriş yalnız `./docx`
+  yolunda yüklenir.
+- Kenar boşlukları kütüphane girişlerinde **cm**'dir; pt/twip dönüşümü içeride.
 
-### PDF → UDF (`js-udf-tools/pdf`) ve OCR (`js-udf-tools/ocr`)
+### 7. PDF → UDF (`js-udf-tools/pdf`) ve OCR (`js-udf-tools/ocr`)
 
 ```bash
-pnpm add js-udf-tools pdfjs-dist
-pnpm add tesseract.js        # OCR isterseniz (isteğe bağlı)
+npm install js-udf-tools pdfjs-dist
+npm install tesseract.js     # OCR isterseniz (isteğe bağlı)
 ```
 
 ```typescript
 import { pdfToUdf } from 'js-udf-tools/pdf';
 import { recognizeText } from 'js-udf-tools/ocr';
 
-// Metin + gömülü görseller → UDF (satır bazlı paragraf, sayfa sonları korunur)
+// Metin + gömülü görseller → UDF
 const udf = await pdfToUdf(pdfBytes, {
   margins: { top: 2.5, right: 1.5, bottom: 2.5, left: 1.5 }, // cm
+  embedImages: true,  // gömülü görselleri base64 <image> yaz (varsayılan true)
+  pageBreaks: true,   // sayfalar arası <page-break> (varsayılan true)
 });
 
 // Taranmış (metinsiz) sayfalar için OCR enjekte edin — verilmezse tesseract yüklenmez
 const scanned = await pdfToUdf(pdfBytes, {
-  ocr: (png) => recognizeText(png),          // varsayılan dil: tur (CDN)
+  ocr: (png) => recognizeText(png), // varsayılan dil: tur (CDN)
 });
 ```
 
-- Gömülü görselleri istemiyorsanız: `{ embedImages: false }`.
-- Sayfa sonu yazılmasın: `{ pageBreaks: false }`.
-- OCR verisi kendi sunucunuzda: `recognizeText(png, { langPath: '/tessdata' })`.
-- Hatalar: `PdfUnavailableError`, `PdfParseError`, `OcrUnavailableError`.
+Tarayıcı / Worker kullanımı (UDF Editör sitesi):
 
-### Yardımcılar (marj, A4 sarma, UDF↔HTML)
+```typescript
+import { pdfToUdf, type PdfJsModule } from 'js-udf-tools/pdf';
+import { recognizeText } from 'js-udf-tools/ocr';
+
+const udf = await pdfToUdf(new Uint8Array(await file.arrayBuffer()), {
+  pdfjs: pdfjsLib as unknown as PdfJsModule, // pdfjs-dist modülünü enjekte et
+  ...(ocr ? { ocr: (png: string) => recognizeText(png) } : {}),
+});
+```
+
+**Davranış özeti:**
+
+- Her metin satırı ayrı `<paragraph>`; satır içi parçalar x/genişlik/font ile
+  korunur. Font adından kalın/italik çıkarılır (`LiberationSerif-Bold`,
+  `TimesNewRomanPS-ItalicMT`…), 12pt dışı boyut inline `font-size` olur.
+- **Tab sentezi (heuristik):** satırda `≥1.5×font` boşluk ve **≥2 satırda**
+  ±3pt aynı x'e düşen sütunlar `TabSet` + `<tab/>` olur.
+- **Hizalama:** gövde geometrisinden (sol/sağ metin kenarı) `center`, `right`,
+  `justify`, `left` sınıflanır (sabit pt toleransları; tek satır → sol; indentli
+  blok iç satırı center sayılmaz).
+- **Satır/paragraf aralığı:** sayfa satır adımı medyanından `line-height`
+  (→ `LineSpacing` ek aralığı) ve paragraf kırılmasından `margin-top`
+  (→ `SpaceBefore`, en fazla 72pt) sentezlenir.
+- **Alt bilgi çizgisi:** sayfa alt %15'inde yatay stroked çizgi bulunursa
+  altındaki metinler gövdeden çıkarılıp sayfa sonuna
+  `<footer data-page-number-spec="BSP32_2088">` olarak yazılır; gömülü
+  görsellerden sonra gelir.
+- Hatalar: `PdfUnavailableError` (`pdfjs-dist` yok), `PdfParseError`
+  (bozuk/şifreli PDF), `OcrUnavailableError`.
+
+`pdfToUdf` seçenekleri: `margins` (cm), `embedImages`, `pageBreaks`, `ocr`
+(`(pngDataUrl) => Promise<string>`), `pdfjs` (motor enjeksiyonu), `rasterizer`
+(görsel/sayfa rasterleştirici enjeksiyonu). Metinsiz sayfa + `ocr` verilmişse
+sayfa rasterleştirilip OCR metni gövdeye yazılır; sayfada metin varsa OCR
+çağrılmaz.
+
+`recognizeText(image, options?)` seçenekleri:
+
+| Seçenek | Varsayılan | Açıklama |
+|---|---|---|
+| `lang` | `'tur'` | Dil(ler); `tur+eng` gibi birden fazla olabilir |
+| `workerPath` | CDN | tesseract worker betiği (self-host) |
+| `langPath` | CDN | `*.traineddata.gz` kökü (self-host) |
+| `logger` | — | tesseract ilerleme günlükçüsü |
+| `tesseract` | otomatik | Motor enjeksiyonu (test/özel kurulum) |
+
+### 8. DOCX → UDF (`js-udf-tools/docx-read`)
+
+DOCX (OOXML) → HTML veya doğrudan UDF. Yalnız mevcut bağımlılıkları (`jszip`,
+`xmlbuilder2`) kullanır; peer bağımlılık yoktur ve tarayıcıda çalışır:
+
+```typescript
+import { docxToHtml, docxToUdf, DocxReadError } from 'js-udf-tools/docx-read';
+
+const udf = await docxToUdf(docxBytes);                    // w:pgMar → pageFormat
+const withMargins = await docxToUdf(docxBytes, {
+  margins: { top: 2.5, right: 1.5, bottom: 2.5, left: 1.5 }, // cm (pgMar'ı ezer)
+});
+const html = await docxToHtml(docxBytes);                  // ara HTML
+```
+
+- **Kapsam:** paragraflar; run stilleri (kalın/italik/altı çizili/üstü çizili,
+  alt/üst simge, font ailesi/boyut, renk, arka plan); `styles.xml` zinciri
+  (`docDefaults`, paragraf/karakter stilleri, `basedOn`, `rStyle`); `w:jc`
+  hizalama, `w:spacing` (önce/sonra + `line` otomatik satır aralığı), `w:ind`
+  girintiler; `w:tabs` + `w:tab`; temel tablolar (colspan/rowspan, `vMerge`,
+  hücre arka planı/dikey hizalama); `numbering.xml` ile basit `<ul>/<ol>`;
+  `w:pgMar` kenar boşlukları; sayfa sonu (`w:br w:type="page"`).
+- **`w:pBdr/w:bottom`:** belgenin son anlamlı paragrafındaki alt kenarlık
+  `<footer data-page-number-spec="BSP32_2088">`'e eşlenir (gövde ortasındaki
+  kenarlıklar ve iç içe `w:sdt` yok sayılır).
+- **Kapsam dışı:** görseller/gömülü nesneler, üstbilgi/altbilgi, köprü hedefleri
+  (metin korunur), iç içe liste seviyeleri, iç içe tablo stilleri, gelişmiş Word
+  alanları/track changes (silinen içerik atlanır).
+- Bozuk/eksik DOCX `DocxReadError` fırlatır.
+
+Tarayıcıda tembel yükleme (UDF Editör sitesi):
+
+```typescript
+const { docxToUdf } = await import('js-udf-tools/docx-read');
+const udf = await docxToUdf(new Uint8Array(await file.arrayBuffer()));
+```
+
+### 9. Tarayıcı adaptörü (`js-udf-tools/browser`)
+
+`fs` içermez; Vite/webpack/Next istemci paketleri için kullanılır. Bellek içi
+`BrowserFileSystem` ve kısayollar:
 
 ```typescript
 import {
-  udfToHtml,
+  convertHtmlToUdfBytes,
+  convertHtmlToUdfBlob,
   htmlToUdfBytes,
-  wrapA4Html,
-  wrapEditorHtml,
-  DOCUMENT_SPACING,
-  udfMarginsCm,
-  cmToTwip,
+  udfToHtml,
+  BrowserFileSystem,
 } from 'js-udf-tools/browser';
 
-const html = await udfToHtml(udfBytes);            // flow + expandTabs (varsayılan)
-const udf = await htmlToUdfBytes(html);            // UDF baytları (bellekte)
-const page = wrapA4Html(bodyHtml, { margins, css: '.title { font-weight: bold; }' });
-// Aralık seçenekleri (0.8.0): lineHeight (varsayılan 1.5), paragraphSpacingPt (varsayılan 6)
-const single = wrapA4Html(bodyHtml, { margins, ...DOCUMENT_SPACING }); // 1.0 / 6pt
-const editor = wrapEditorHtml(bodyHtml, margins, DOCUMENT_SPACING);    // editör A4 CSS'i
-const margins = udfMarginsCm(doc.properties.pageFormat); // pt → cm (2 ondalık)
+const bytes = await convertHtmlToUdfBytes(html, {
+  margins: { top: 70.86, right: 42.52, bottom: 70.86, left: 42.52 }, // pt
+});
+const blob = await convertHtmlToUdfBlob(html); // indirilebilir UDF Blob'u
+// Yeni tercih (cm): htmlToUdfBytes(html, { margins })
+// UDF → HTML (expandTabs varsayılan açık):
+const htmlOut = await udfToHtml(udfBytes);
 ```
 
-| Seçenek | Tip | Varsayılan | Açıklama |
-|---------|-----|-----------|----------|
-| `lineHeight` | `number` | `1.5` | `p` kuralındaki `line-height` çarpanı |
-| `paragraphSpacingPt` | `number` | `6` | `p` alt boşluğu (`pt`) |
+`convertHtmlToUdfBytes/Blob` seçenekleri düşük seviye adaptör seçenekleridir
+(`margins` pt, `pageSize: 'A4'`); kütüphane genelinde `htmlToUdfBytes` **cm**
+alır.
 
-`DOCUMENT_SPACING` = `{ lineHeight: 1, paragraphSpacingPt: 6 }` tek satırlık
-belgeler için hazır değerdir; kütüphane varsayılanlarını değiştirmez. Aynı
-seçenekler `a4BaseCss(margins, options)` ve `wrapEditorHtml(html, margins, options)`
-çağrılarına da verilebilir. `renderUdfHtml` varsayılan satır aralığı 0.8.0'dan
-itibaren `1` (tek satır) değeridir.
-
-### React Native / Expo
+### 10. React Native / Expo (`js-udf-tools/rn`)
 
 ```bash
 npm install expo-file-system
@@ -327,22 +431,28 @@ import { UDFConverter } from 'js-udf-tools';
 import { RNFileSystem } from 'js-udf-tools/rn';
 
 const converter = new UDFConverter(new RNFileSystem());
-const file = await converter.convert(html, 'cikti.udf');
+const file = await converter.convert(html, 'cikti.udf', {
+  pageSize: 'A4',
+  margins: { top: 56.69, bottom: 56.69, left: 70.86, right: 70.86 }, // pt
+});
 ```
 
-### Kendi Adaptörünüzü Yazma
+Mobil uygulamadaki `UDFConverterService` bu adaptörü tek örnek (singleton)
+olarak sarmalar; üretilen UDF `expo-sharing` ile paylaşılır.
+
+### 11. Kendi adaptörünüz
 
 ```typescript
-import { UDFConverter, IFileSystem, IFile } from 'js-udf-tools';
+import { UDFConverter, type IFileSystem, type IFile } from 'js-udf-tools';
 
-class MyMemoryFS implements IFileSystem {
-  getFile(path: string): IFile { /* ... */ }
+class MemoryFS implements IFileSystem {
+  getFile(path: string): IFile { /* read/write/bytes/toBase64/info */ }
   getDocumentDirectory(): string { return '/docs'; }
   getCacheDirectory(): string { return '/cache'; }
   join(...paths: string[]): string { return paths.join('/'); }
 }
 
-const converter = new UDFConverter(new MyMemoryFS());
+const converter = new UDFConverter(new MemoryFS());
 ```
 
 ---
@@ -350,140 +460,176 @@ const converter = new UDFConverter(new MyMemoryFS());
 ## Desteklenen HTML → UDF Eşleşmeleri
 
 | HTML | UDF Çıktısı |
-|------|-------------|
+|---|---|
 | `<p>`, `<div>`, `<section>` | `<paragraph>` |
-| `<h1>` – `<h6>` | `<paragraph>` (bold, 24/20/16/14/12/10pt) |
-| `<strong>`, `<b>` | Kalın metin |
-| `<em>`, `<i>` | İtalik metin |
-| `<u>` | Altı çizili metin |
-| `<ul>` / `<li>` | `<paragraph Bulleted="true">` |
-| `<ol>` / `<li>` | `<paragraph Numbered="true">` |
-| `<table>`, `<tr>`, `<td>`, `<th>` | `<table>`, `<row>`, `<cell>` |
-| `<img src="data:image/...;base64,...">` | `<image>` (`<paragraph>` içinde) |
+| `<h1>` – `<h6>` | `<paragraph>` (kalın, 24/20/16/14/12/10pt) |
+| `<strong>`, `<b>` / `<em>`, `<i>` | Kalın / italik |
+| `<u>` / `<s>`, `<strike>`, `<del>` | Altı çizili / üstü çizili |
+| `<sub>`, `<sup>` | Alt/üst simge (`subscript`/`superscript`) |
+| `<br>` | Paragraf içi satır sonu (`\n`, HTML'e `<br>` olarak döner) |
+| `<ul>` / `<ol>` + `<li>` | `<paragraph Bulleted/Numbered>` (+ `BulletType`, `NumberType`, `ListId`, `NumberSetted`) |
+| `<table>`, `<tr>`, `<td>`, `<th>` | `<table>`, `<row>`, `<cell>` (colspan/rowspan/renk) |
+| `<img src="data:image/…;base64,…">` | `<image>` (`<paragraph>` içinde) |
 | `<img src="dizin/dosya.png">` | `resourceDir` ile otomatik base64'e çevrilir |
-| `<header>` | `<header>` |
-| `<footer>` | `<footer>` |
-| `page-break-before: always` (class/inline) | `<page-break>` |
+| `<header>` / `<footer>` | `<header>` / `<footer>`; footer'da `data-page-number-spec` → `pageNumber-spec` |
+| `page-break-before: always` (sınıf/inline) | `<page-break>` |
 | Metinde `\t` / `&#9;` | `<tab startOffset length="1"/>` |
-| CSS `tab-stops: 105pt` | `<paragraph TabSet="105.0:0:0">` (çoklu durak virgüllü) |
-| `<p class="blank-line"></p>` | Ayrı boş satır `<paragraph>` (içeriği tek `\n`) |
+| CSS `tab-stops: 105pt` veya `data-tab-stops` | `<paragraph TabSet="105.0:0:0">` (çoklu durak virgüllü; `pos:align:leader`) |
+| `<p class="blank-line"></p>` | Ayrı boş satır paragrafı (içeriği tek `\n`) |
 
 ### Desteklenen CSS Özellikleri
 
-`text-align` · `margin-left` · `margin-right` · `margin-top` · `margin-bottom` · `text-indent` · `line-height` · `font-family` · `font-size` · `font-weight` · `font-style` · `text-decoration` · `color` · `background-color` · `tab-stops` · `vertical-align` (tablo hücreleri)
+`text-align` · `margin-left` · `margin-right` · `margin-top` · `margin-bottom` ·
+`text-indent` · `line-height` (ek aralık = çarpan − 1) · `font-family` ·
+`font-size` · `font-weight` · `font-style` · `text-decoration` (`underline`,
+`line-through`) · `color` · `background-color` · `tab-stops` ·
+`vertical-align` (`sub`/`super`; tablo hücrelerinde üst/orta/alt) ·
+`page-break-before`
 
-Renkler `#RGB`, `#RRGGBB` ve `rgb(r,g,b)` biçimlerinde kabul edilir.
-
-En tutarlı sonuçlar için `pt` birimini kullanın.
+- Renkler `#RGB`, `#RRGGBB` ve `rgb(r,g,b)` biçimlerinde kabul edilir; UDF'e
+  signed 32-bit ARGB olarak yazılır.
+- Stil seçicileri: `tag`, `.class`, `tag.class`, `.a.b` (çoklu sınıf her
+  sınıfın kuralını ayrı uygular), `#id`, `*` ve basit torun seçicileri
+  (`.header h1`, `body p`); inline `style` en yüksek önceliktir.
+- Semantik etiket varsayılanları (`strong`, `em`, `u`, `s`, `sub`, `sup`, `h1–h6`)
+  CSS/inline ile ezilebilir.
+- En tutarlı sonuçlar için `pt` birimini kullanın; kütüphane girişlerinde
+  kenar boşlukları **cm**'dir.
 
 ---
 
-## Desteklenen Resim Formatları
+## Dönüşüm Sınırları ve Bilinen Sınırlar
 
-PNG, JPEG, GIF, BMP, WebP.
+Henüz desteklenmeyen UDF özellikleri:
+
+- `<space>`, `<field>` elementleri
+- Footer `pageNumber-spec`'in **görsel render'ı** (çizgi/sayfa numarası çizimi
+  UYAP editörüne/spec yorumuna aittir; kütüphane yalnızca alanı korur)
+- Sayfa kenarlıkları, sayfa sütunları, arka plan resimleri (`<bgImage>`)
+- Şablon `<data>` bölümü ve alan değer çözümlemesi
+- CSS: `text-transform`, `border*`, `display:flex`, `page-break-inside`
+  (sayfalama `page-break-before` ile yapılır)
+
+PDF → UDF sınırları:
+
+- Hizalama/aralık sentezi heuristiktir (sabit pt eşikleri): dar sütunlu/çok
+  sütunlu belgelerde yanlış sınıflama olabilir; `.udf` editörde düzeltilebilir.
+- Alt çizgi/renk/gömülü yazı tipi PDF metin akışından tespit edilemez.
+- Alt bilgi çizgisi yalnız `stroke` (veya düz çizgi) ile çizilmiş yatay
+  segmentlerden tespit edilir; `fill`/dolgu dikdörtgen çizgileri kapsam dışıdır.
+- Birden çok footer satırı HTML köprüsünde tek paragrafta birleşir; çok sayfalı
+  PDF'te her sayfa ayrı `<footer>` üretebilir.
+- Taranmış PDF'lerde OCR kalitesi tesseract dil verisine bağlıdır
+  (`tur.traineddata`); el yazısı/bozuk taramalar hatalı okunabilir.
+
+DOCX → UDF sınırları:
+
+- Görseller/gömülü nesneler, üstbilgi/altbilgi, köprü hedefleri, iç içe liste
+  seviyeleri, gelişmiş alanlar/track changes kapsam dışıdır.
+- `w:pBdr/w:bottom` yalnız belgenin son anlamlı paragrafında footer'a eşlenir;
+  gövde ortasındaki kenarlıklar atlanır; `w:tbl`/`w:sdt` ile biten gövdede
+  footer adayı aranmaz.
 
 ---
 
 ## Nasıl Çalışır?
 
-Dönüşüm 6 adımlı bir işlem hattından geçer:
+HTML → UDF dönüşümü 6 adımlı bir işlem hattından geçer:
 
-1. **Resim çözümleme** — dosya yolları → base64 data URI (`resourceDir` ile)
-2. **HTMLParser** — HTML + `<style>` bloklarını ayrıştırır, CSS seçicileri ve miras alınan stilleri hesaplar
-3. **StylesBuilder** — hesaplanan stilleri tekilleştirir, parent zinciri ile isimlendirir
-4. **ContentBuilder** — DOM'u gezer, tüm görünür metni tek bir CDATA dizisinde toplar, `startOffset` / `length` değerlerini takip eder
-5. **ElementsBuilder** — HTML blok elementlerini offset referanslarıyla UDF elementlerine eşler
-6. **XMLBuilder + ZIPBuilder** — `content.xml`'i oluşturur ve `.udf` ZIP arşivi olarak paketler
+1. **Resim çözümleme** — dosya yolları → base64 data URI (`resourceDir` ile;
+   `UDFConverter`)
+2. **HTMLParser** — HTML + `<style>` bloklarını ayrıştırır, CSS seçicileri ve
+   miras alınan stilleri hesaplar
+3. **StylesBuilder** — hesaplanan stilleri tekilleştirir, `parent` zinciriyle
+   isimlendirir
+4. **ContentBuilder** — DOM'u gezer, tüm görünür metni tek CDATA havuzunda
+   toplar, `startOffset`/`length` takip eder
+5. **ElementsBuilder** — HTML bloklarını offset referanslarıyla UDF
+   elemanlarına eşler (`Alignment`, `LineSpacing`, `SpaceBefore/After`,
+   `TabSet`, tablo hücreleri, header/footer…)
+6. **XMLBuilder + ZIPBuilder** — `content.xml` üretir ve `.udf` ZIP arşivini
+   yazar
 
----
-
-## Sınırlamalar
-
-Henüz desteklenmeyen UDF özellikleri:
-
-- `<space>`, `<field>` elementleri
-- Sayfa numarası (`pageNumber-spec`)
-- Sayfa kenarlıkları, sayfa sütunları
-- Arka plan resimleri (`<bgImage>`)
-- Şablon `<data>` bölümü
-- CSS: `text-transform`, `border*`, `display:flex`, `page-break-inside`
-  (görsel detay; sayfalama `page-break-before` ile yapılır)
-
-Katkılarınızı bekleriz — [CONTRIBUTING.md](./CONTRIBUTING.md)
+UDF üretiminin tamamı mevcut yazıcıyı kullanır (`htmlToUdfBytes`); PDF→UDF ve
+DOCX→UDF dönüştürücüleri de HTML ara çıktısı üzerinden aynı yazıcıya girer.
 
 ---
 
-## API
+## API Özeti
 
-### `new UDFConverter(fs: IFileSystem)`
+### `UDFConverter` (kök / `./browser` / `./rn`)
 
-Dönüştürücüyü bir dosya sistemi adaptörü ile başlatır. Hazır adaptörler:
-- `NodeFileSystem` — Node.js için (ana export'a dahil)
-- `RNFileSystem` — React Native / Expo için (`/rn` alt yolunda)
+```typescript
+new UDFConverter(fs: IFileSystem)
+converter.convert(html, outputPath, {
+  pageSize?: 'A4',
+  margins?: { top: number; bottom: number; left: number; right: number }, // pt
+  resourceDir?: string,
+}): Promise<IFile>
+```
 
-### `converter.convert(html, outputPath, options?)`
+### HTML ↔ UDF (kök / `./browser`)
 
-| Parametre | Tip | Varsayılan | Açıklama |
-|-----------|-----|-----------|----------|
-| `html` | `string` | — | Dönüştürülecek HTML |
-| `outputPath` | `string` | — | Çıktı `.udf` dosyasının yolu |
-| `options.pageSize` | `'A4'` | — | Geriye dönük uyumluluk; çıktı her zaman A4 (`mediaSizeName="1"`) |
-| `options.margins` | `{ top, bottom, left, right }` | `42.525pt` | Kenar boşlukları (punto) |
-| `options.resourceDir` | `string` | — | `<img>` dosya yolları için baz dizin |
+| Fonksiyon | Açıklama |
+|---|---|
+| `htmlToUdfBytes(html, { margins? })` | HTML → UDF baytları (`Promise<Uint8Array>`); `margins` cm |
+| `udfToHtml(bytes, { expandTabs? })` | UDF → flow HTML; `expandTabs` varsayılan `true` |
+| `convertHtmlToUdfBytes(html, { margins?, pageSize? })` | Tarayıcı adaptörü kısayolu (margins pt) |
+| `convertHtmlToUdfBlob(html, options?)` | Yukarıdaki çıktıdan `Blob` (`application/udf`) |
+| `parseUdf(bytes)` | ZIP + `content.xml` → `ParsedUdfDocument` (`template`, `content`, `properties`, `elements`, `styles`); bilinmeyen elemanlar atlanır, UDF olmayan girdi Türkçe mesajla reddedilir |
+| `renderUdfHtml(doc, options?)` | Bağımsız tam HTML (`layout`, `paginate`, `expandTabs`, `omitDecorations`) |
+| `renderUdfDecorations(doc)` | Chromium header/footer şablon HTML'i (`{ headerHtml, footerHtml }`) |
 
-**Dönüş:** `Promise<IFile>` — oluşturulan UDF dosyası
+### Editör / A4 / marj yardımcıları (kök / `./browser`)
 
-### `parseUdf(bytes)`
+| Fonksiyon | Açıklama |
+|---|---|
+| `sanitizeEditorHtml(html)` | `sanitize-html` tabanlı güvenli editör temizliği |
+| `editorA4Css(margins)` | Editör iş-belgesi sınıfları + `section[data-page]` |
+| `wrapEditorHtml(html, margins?, options?)` | `a4BaseCss` + `editorA4Css` ile tam A4 belgesi |
+| `a4BaseCss(margins?, options?)` | A4 taban CSS'i |
+| `wrapA4Html(html, options?)` | Gövde HTML'ini A4 belgesine sarar (`margins`, `css`, `lang`, `lineHeight`, `paragraphSpacingPt`) |
+| `DOCUMENT_SPACING` | `{ lineHeight: 1, paragraphSpacingPt: 6 }` |
+| `CM_TO_PT`, `PT_TO_TWIP`, `cmToPt`, `cmToTwip`, `marginsToPt`, `marginsToTwip`, `udfMarginsCm` | Birim dönüşümleri (1pt = 20 twip) |
 
-UYAP UDF arşivini (ZIP + `content.xml`) doküman modeline çözer.
+### Tab durakları (kök / `./browser`)
 
-| Parametre | Tip | Açıklama |
-|-----------|-----|----------|
-| `bytes` | `Uint8Array \| ArrayBuffer` | UDF dosyasının içeriği |
+`parseTabStops`, `parseTabStopList`, `parseTabStopsFull`, `tabSetToWordTabStops`,
+`TWIPS_PER_PT`, `expandUdfTabStops`, `UDF_TAB_STOP_SCRIPT`,
+`injectTabStopScript`, `applyTabStopMarkers`, `injectTabStopMarkers`.
 
-**Dönüş:** `Promise<ParsedUdfDocument>` — `template`, `content`, `properties`,
-`elements`, `styles`. Bilinmeyen elemanlar atlanır; UDF olmayan girdi Türkçe
-mesajla reddedilir.
+### Dönüşüm girişleri
 
-### `renderUdfHtml(doc)`
+| Giriş | Ana API | Hata sınıfları |
+|---|---|---|
+| `js-udf-tools/docx` | `renderHtmlToDocx(html, { margins?: cm, title? })` | `DocxUnavailableError` |
+| `js-udf-tools/pdf` | `pdfToUdf(bytes, { margins?, embedImages?, pageBreaks?, ocr?, pdfjs?, rasterizer? })` | `PdfUnavailableError`, `PdfParseError` |
+| `js-udf-tools/ocr` | `recognizeText(image, { lang?, workerPath?, langPath?, logger?, tesseract? })` | `OcrUnavailableError` |
+| `js-udf-tools/docx-read` | `docxToHtml(bytes)`, `docxToUdf(bytes, { margins?: cm })` | `DocxReadError` |
 
-Çözülen dokümanı bağımsız HTML'e dönüştürür (inline CSS + data-URI resimler).
+---
 
-| Parametre | Tip | Açıklama |
-|-----------|-----|----------|
-| `doc` | `ParsedUdfDocument` | `parseUdf` çıktısı |
-| `options.layout` | `'flow' \| 'paper'` | `flow` (varsayılan) akış/PDF; `paper` ekran A4 |
-| `options.paginate` | `boolean` | `paper` varsayılanı `true` (çok sayfalı A4); `flow` varsayılanı `false` |
+## Geliştirme
 
-**Dönüş:** `string` — `<!doctype html>` ile başlayan tam HTML dokümanı
+```bash
+npm test           # Jest (26 suite / 306 test)
+npm run lint       # eslint src/
+npm run build      # tsup → dist (CJS + ESM + d.ts)
+npm run release -- patch --note "değişiklik özeti"   # lint+test+build → sürüm/CHANGELOG → commit+tag+push
+```
+
+- Testler gerçek `pdf-lib`/`pdfjs-dist` ve sentetik OOXML fixture'larıyla
+  çalışır; isteğe bağlı peer'lar test ortamında kuruludur.
+- `dist/` git dışıdır; sürüm yalnız tag ile yayınlanır
+  (`.github/workflows/release.yml` → npm publish).
+- Ayrıntılı davranış sözleşmeleri: `test/*.spec.ts` JSDoc'ları ve monorepo
+  `docs/UDF_EDITOR.md` §8–§9.
 
 ---
 
 ## Changelog
 
 Ayrıntılı sürüm kaydı: [CHANGELOG.md](./CHANGELOG.md)
-
-### Sıradaki sürüm
-
-**Eklenenler**
-- **Sayfa ayrımı (0.3.1):** `renderUdfHtml` `paper` düzeninde gövdeyi tahmini A4
-  yüksekliğine göre çok sayfalı `.udf-page` bloklarına böler; açık `<page-break>`
-  önceliklidir, tablo satırı bölünmez. `flow` varsayılanı değişmez (PDF/DOCX'i
-  Chromium/Word sayfalar); `paginate` ile denetlenir.
-- **UDF → HTML aracı:** `parseUdf()` UDF arşivini modele çözer, `renderUdfHtml()`
-  self-contained HTML üretir (portal görüntüleyici + UDF → PDF).
-- Dış UDF dosyalarındaki `<styles>` referansları (`paragraph.style`,
-  `content.style`) modele eklendi.
-
-**Düzeltmeler**
-- CDATA metin havuzunun sonuna paragraf-sonu `\n` eklendi (UYAP parite).
-- Editör paritesi: `<tab>` / `TabSet` çıktısı, 3 haneli hex renkler, blok sırası.
-- `blank-line` işaretçisi artık ayrı satır sonu paragrafı üretiyor.
-- `mediaSizeName` tam sayı olarak yazılıyor (A4 = 1); resim `toBase64` adaptörleri
-  düzeltildi.
-- Şablon stilleri ve `page-break` dönüşümü geri getirildi.
-
-> 0.1.0 – 0.1.2 arası sürümler için [CHANGELOG.md](./CHANGELOG.md).
 
 ---
 
