@@ -2,8 +2,6 @@ import { generateKeyPairSync } from 'node:crypto';
 import * as pkijs from 'pkijs';
 import {
   createFileSigner,
-  createPkcs11Signer,
-  listPkcs11Certificates,
   Pkcs11UnavailableError,
 } from '../src/signature-node';
 import { attachUdfSignature } from '../src';
@@ -74,12 +72,33 @@ describe('createFileSigner (signature-node)', () => {
 
 describe('PKCS#11 fabrikaları (pkcs11js yok)', () => {
   it('pkcs11js kurulu değilken Pkcs11UnavailableError fırlatır', async () => {
-    await expect(
-      createPkcs11Signer({ modulePath: '/yok/pkcs11.so', pin: '1234' }),
-    ).rejects.toBeInstanceOf(Pkcs11UnavailableError);
-    await expect(
-      listPkcs11Certificates({ modulePath: '/yok/pkcs11.so' }),
-    ).rejects.toThrow(/pkcs11js/);
+    // pkcs11js ortamda kurulu olsa bile yokmuş gibi davranmasını sağla:
+    jest.doMock(
+      'pkcs11js',
+      () => {
+        throw new Error('Cannot find module pkcs11js');
+      },
+      { virtual: true },
+    );
+    jest.resetModules();
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fresh = require('../src/signature-node') as typeof import('../src/signature-node');
+      await expect(
+        fresh.createPkcs11Signer({ modulePath: '/yok/pkcs11.so', pin: '1234' }),
+      ).rejects.toBeInstanceOf(fresh.Pkcs11UnavailableError);
+      await expect(
+        fresh.listPkcs11Certificates({ modulePath: '/yok/pkcs11.so' }),
+      ).rejects.toThrow(/pkcs11js/);
+    } finally {
+      jest.dontMock('pkcs11js');
+      jest.resetModules();
+    }
+  });
+
+  it('Pkcs11UnavailableError, SignatureError alt sınıfıdır', () => {
+    expect(new Pkcs11UnavailableError()).toBeInstanceOf(SignatureError);
+    expect(new Pkcs11UnavailableError().name).toBe('Pkcs11UnavailableError');
   });
 });
 
