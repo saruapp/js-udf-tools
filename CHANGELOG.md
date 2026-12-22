@@ -2,6 +2,11 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.1] — 2026-12-22
+
+### Değişenler
+- README: uçtan uca açık kaynak köprü örneği (saruapp/saru-eimza-bridge) bağlantısı.
+
 ## [0.12.0] — 2026-12-22
 
 ### Değişenler
@@ -312,3 +317,4 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.11.1]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.11.1
 [0.11.2]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.11.2
 [0.12.0]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.0
+[0.12.1]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.1
