@@ -672,6 +672,18 @@ function ecdsaRawToDer(raw: Uint8Array): Uint8Array {
   ]);
 }
 
+/** callback'in DER ECDSA-Sig-Value (SEQUENCE{INTEGER,INTEGER}) döndürüp döndürmediği. */
+function isDerEcdsaSignature(bytes: Uint8Array): boolean {
+  try {
+    const node = readDerRange(bytes, 0);
+    if (node.tag !== 0x30 || node.end !== bytes.length) return false;
+    const children = readDerRanges(bytes, node);
+    return children.length === 2 && children.every((child) => child.tag === 0x02);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * SPEC §10.5 — `content.xml` ham baytları için detached CAdES-BES `sign.sgn`
  * (DER CMS SignedData) üretir.
@@ -758,7 +770,7 @@ export async function signUdf(
   if (signatureBytes.length === 0) {
     throw new SignatureError('İmza sağlayıcısı boş imza döndü');
   }
-  if (keyOid === OID_EC_PUBLIC_KEY && signatureBytes[0] !== 0x30) {
+  if (keyOid === OID_EC_PUBLIC_KEY && !isDerEcdsaSignature(signatureBytes)) {
     if (signatureBytes.length % 2 === 0 && signatureBytes.length >= 64) {
       signatureBytes = ecdsaRawToDer(signatureBytes);
     }

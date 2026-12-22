@@ -49,6 +49,7 @@ girişte yüklenir:
 | `canvas` (`>=2`) | Node'da `./pdf` rasterleştirme / OCR | görsel/OCR atlanır |
 | `expo-file-system` (`>=19`) | `js-udf-tools/rn` | — |
 | `pkijs` (`>=3.4`) + `asn1js` (`>=3.0`) | `js-udf-tools/signature` | `SignatureUnavailableError` |
+| `pkcs11js` (`>=2`) | `js-udf-tools/signature-node` | `Pkcs11UnavailableError` |
 
 ### Giriş noktaları
 
@@ -62,6 +63,7 @@ girişte yüklenir:
 | `js-udf-tools/ocr` | `recognizeText`, `OcrUnavailableError` | Node + tarayıcı |
 | `js-udf-tools/docx-read` | `docxToHtml`, `docxToUdf`, `DocxReadError` | Node + tarayıcı |
 | `js-udf-tools/signature` | `verifyUdfSignature`, `signUdf`, `signUdfDocument`, `SignatureError`, `SignatureUnavailableError` | Node + tarayıcı |
+| `js-udf-tools/signature-node` | `createFileSigner`, `createPkcs11Signer`, `listPkcs11Certificates`, `Pkcs11UnavailableError` | Node.js / Electron |
 | `js-udf-tools/interfaces` | `IFileSystem`, `IFile` tipleri | — |
 
 > `pdfToUdf`, `recognizeText` ve `docxToUdf` dönüşümlerinin tamamı istemcide de
@@ -471,6 +473,37 @@ const signedUdf = await signUdfDocument(udfBytes, signer);
 
 // MSS operatörlerinin ekli (attached) PKCS#7 yanıtını UYAP detached profiline çevirir:
 const detached = detachCmsSignature(attachedCms);
+```
+
+**Node.js / Electron imzalayanları (`js-udf-tools/signature-node`):** backend ve
+desktop kartı doğrudan PKCS#11 ile (köprüsüz) kullanabilir; dosya anahtarı da
+desteklenir:
+
+```typescript
+import {
+  createFileSigner,
+  createPkcs11Signer,
+  listPkcs11Certificates,
+  Pkcs11UnavailableError,
+} from 'js-udf-tools/signature-node';
+import { signUdfDocument } from 'js-udf-tools/signature';
+
+// Dosya/bellek anahtarı (ECDSA/RSA; DER PKCS#8):
+const fileSigner = createFileSigner({ certificate, privateKey });
+const signedUdf = await signUdfDocument(udfBytes, fileSigner);
+
+// Akıllı kart / HSM (PKCS#11 — `npm install pkcs11js`):
+const certs = await listPkcs11Certificates({ modulePath: '/…/opensc-pkcs11.so' });
+const cardSigner = await createPkcs11Signer({
+  modulePath: '/…/opensc-pkcs11.so',
+  pin: async () => askPinInUi(), // PIN kütüphanede saklanmaz
+  certificateId: certs[0].id,
+});
+try {
+  const signed = await signUdfDocument(udfBytes, cardSigner);
+} finally {
+  cardSigner.close();
+}
 ```
 
 ### 10. Tarayıcı adaptörü (`js-udf-tools/browser`)

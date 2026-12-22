@@ -11,6 +11,7 @@ export default defineConfig({
     "src/pdf.ts",
     "src/ocr.ts",
     "src/signature.ts",
+    "src/signature-node.ts",
   ],
   format: ["cjs", "esm"],
   dts: true,

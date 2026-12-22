@@ -50,6 +50,11 @@
       "types": "./dist/signature.d.ts",
       "import": "./dist/signature.mjs",
       "require": "./dist/signature.js"
+    },
+    "./signature-node": {
+      "types": "./dist/signature-node.d.ts",
+      "import": "./dist/signature-node.mjs",
+      "require": "./dist/signature-node.js"
     }
   },
   "files": [
@@ -77,7 +82,8 @@
     "pdfjs-dist": ">=3.11",
     "tesseract.js": ">=5",
     "pkijs": ">=3.4",
-    "asn1js": ">=3.0"
+    "asn1js": ">=3.0",
+    "pkcs11js": ">=2"
   },
   "optionalDependencies": {
     "@turbodocx/html-to-docx": "^1.24.0"
@@ -102,6 +108,9 @@
       "optional": true
     },
     "asn1js": {
+      "optional": true
+    },
+    "pkcs11js": {
       "optional": true
     }
   },
