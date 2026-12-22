@@ -506,6 +506,11 @@ try {
 }
 ```
 
+Uçtan uca çalışan açık kaynak uygulama (loopback HTTP sunucusu, origin izni,
+PIN/onay pencereleri, tray, autostart, `saru-eimza://` protokolü):
+[`saruapp/saru-eimza-bridge`](https://github.com/saruapp/saru-eimza-bridge) —
+tam örnek olarak kullanabilirsiniz.
+
 ### 10. Tarayıcı adaptörü (`js-udf-tools/browser`)
 
 `fs` içermez; Vite/webpack/Next istemci paketleri için kullanılır. Bellek içi
