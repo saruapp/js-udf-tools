@@ -18,12 +18,12 @@ Avukatlar, arabulucular ve hukuk yazılımı geliştiricileri için.
 
 ## UDF Nedir?
 
-UDF, Türkiye'deki mahkeme ve arabuluculuk sistemlerinin (UYAP) kabul ettiği resmi
+UDF, Türkiye'deki hukuk ve arabuluculuk sistemlerinin (UYAP) kabul ettiği resmi
 doküman formatıdır. Teknik olarak içinde `content.xml` barındıran bir **ZIP
 arşividir**. XML içinde metinler, stiller, tablolar ve resimler özel bir şema ile
 tanımlanır.
 
-UDF'i elle yazmak neredeyse imkansızdır — metinler tek bir CDATA bloğunda tutulur,
+UDF'i elle yazmak çok zordur — metinler tek bir CDATA bloğunda tutulur,
 her paragraf ve satır içi stil `startOffset` / `length` ile bu bloğa referans verir.
 Bu kütüphane HTML/PDF/DOCX → UDF ve UDF → HTML dönüşümlerini tek yerde toplar.
 
@@ -37,7 +37,7 @@ npm install js-udf-tools
 pnpm add js-udf-tools
 ```
 
-Kök giriş ve `./browser` ağır bağımlılık (pdfjs, tesseract, turbodocx, fs)
+Kök giriş ve `./browser` indirilir. Ağır bağımlılık (pdfjs, tesseract, turbodocx, fs)
 içermez. Dönüşüm motorları **isteğe bağlı peer** olarak yalnız ilgili alt
 girişte yüklenir:
 
@@ -50,6 +50,26 @@ girişte yüklenir:
 | `expo-file-system` (`>=19`) | `js-udf-tools/rn` | — |
 | `pkijs` (`>=3.4`) + `asn1js` (`>=3.0`) | `js-udf-tools/signature` | `SignatureUnavailableError` |
 | `pkcs11js` (`>=2`) | `js-udf-tools/signature-node` | `Pkcs11UnavailableError` |
+
+### Dönüşümler: peer bağımlılıkları ve çalışma ortamları
+
+| Dönüşüm | Giriş / fonksiyonlar | Kurulacak peer bağımlılık | Node.js | Tarayıcı (client) | React Native (Expo) |
+|---|---|---|---|---|---|
+| **HTML ↔ UDF** | `js-udf-tools` / `js-udf-tools/browser` / `js-udf-tools/rn`: `htmlToUdfBytes`, `udfToHtml`, `parseUdf`, `renderUdfHtml`, `UDFConverter` | Yok (`./rn` dosya işlemleri için `expo-file-system` isteğe bağlı peer) | ✅ | ✅ | ✅ (`./rn` + `RNFileSystem`) |
+| **PDF → UDF** | `js-udf-tools/pdf`: `pdfToUdf` (OCR için ayrıca `js-udf-tools/ocr`: `recognizeText`) | `pdfjs-dist` (`>=3.11`); opsiyonel: Node'da görsel/OCR rasterleştirme için `canvas`, taranmış sayfa OCR için `tesseract.js` (`>=5`) | ✅ (`canvas` yoksa görseller/OCR atlanır) | ✅ (tarayıcı canvas'ı yerleşik) | ❌ |
+| **DOCX → UDF** | `js-udf-tools/docx-read`: `docxToUdf`, `docxToHtml` | Yok (yalnız `jszip` + `xmlbuilder2`) | ✅ | ✅ | ✅ (saf JS) |
+| **HTML → DOCX** | `js-udf-tools/docx`: `renderHtmlToDocx` | `@turbodocx/html-to-docx` (`>=1.24.0`) | ✅ | ✅ | ❌ |
+
+- Dört dönüşümün tamamı **hem Node.js hem tarayıcıda** çalışır; **client-only dönüşüm yoktur** (dosyalar sunucuya gitmek zorunda değildir). `./browser` girişi `fs` içermez; tarayıcı paketleyicileri bunu kullanmalıdır.
+- `pdfjs-dist` ve `@turbodocx/html-to-docx` yalnız ilgili alt girişte (`./pdf`, `./docx`) yüklenir; kök/`./browser` girişleri bu paketleri içermez. Kurulu değilse sırasıyla `PdfUnavailableError` / `DocxUnavailableError` fırlar.
+- PDF → UDF'te `canvas` yalnız Node'da gömülü görsel çıkarma ve taranmış sayfa OCR rasterleştirmesi içindir; `tesseract.js` yalnız `ocr` callback'i verildiğinde yüklenir.
+
+```bash
+npm install js-udf-tools
+npm install pdfjs-dist                 # PDF → UDF
+npm install @turbodocx/html-to-docx    # HTML → DOCX
+# opsiyonel: npm install canvas tesseract.js   (Node'da rasterleştirme / OCR)
+```
 
 ### Giriş noktaları
 
@@ -73,9 +93,9 @@ girişte yüklenir:
 
 ## Kullanım
 
-Aşağıdaki örnekler bu kütüphanenin monorepoda kullanıldığı gerçek akışlardan
-alınmıştır: backend belge üretimi, web portal, UDF Editör sitesi, şablon paketi
-ve mobil uygulama.
+Aşağıdaki örnekler bu kütüphanenin yayında bir projede kullanıldığı gerçek akışlardan
+alınmıştır: bu projede, backend belge üretimi, web portal, UDF Editör sitesi, şablon paketi
+ve mobil uygulama bulunmaktadır.
 
 ### 1. Node.js: HTML → UDF dosyasına yazma
 
@@ -455,7 +475,8 @@ const signedUdf = await signUdfDocument(udfBytes, {
   (fırlatmaz); bozuk CMS `cms-unreadable` döner.
 
 **AKİS benzeri yerel köprü (tarayıcıda kart imzası):** Özel anahtar ve PIN
-kullanıcının bilgisayarındaki yerel köprüde kalır (`tools/eimza-bridge.mjs`,
+kullanıcının bilgisayarındaki yerel köprüde kalır
+([`saruapp/saru-eimza-bridge`](https://github.com/saruapp/saru-eimza-bridge),
 varsayılan `http://127.0.0.1:18725`); tarayıcı yalnız imzalanacak DER
 baytlarını gönderir, CMS zarfını yine bu kütüphane üretir:
 
