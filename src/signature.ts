@@ -114,6 +114,9 @@ const OID_SHA512 = '2.16.840.1.101.3.4.2.3';
 const OID_EC_PUBLIC_KEY = '1.2.840.10045.2.1';
 const OID_RSA_ENCRYPTION = '1.2.840.113549.1.1.1';
 
+/** RSA imzalarda `signatureAlgorithm` generic `rsaEncryption` olabilir (openssl). */
+const OID_RSA_GENERIC_SIGNATURE = '1.2.840.113549.1.1.1';
+
 type WebHash = 'SHA-256' | 'SHA-384' | 'SHA-512';
 
 const DIGESTS: Record<string, { web: WebHash; name: string }> = {
@@ -466,7 +469,11 @@ export async function verifyUdfSignature(
     const digestOid: string = signerInfo.digestAlgorithm?.algorithmId ?? OID_SHA384;
     const signatureOid: string = signerInfo.signatureAlgorithm?.algorithmId ?? '';
     const digestSpec = DIGESTS[digestOid];
-    const signatureSpec = SIGNATURE_ALGS[signatureOid];
+    const signatureSpec =
+      SIGNATURE_ALGS[signatureOid] ??
+      (signatureOid === OID_RSA_GENERIC_SIGNATURE && digestSpec
+        ? ({ kind: 'rsa', web: digestSpec.web } as const)
+        : undefined);
     if (!digestSpec) reasons.push('unsupported-digest');
     if (!signatureSpec) reasons.push('unsupported-signature');
 
@@ -521,7 +528,10 @@ export async function verifyUdfSignature(
     let trusted = false;
     if (hasTrusted) {
       const checkDate = options.atTime ?? signingDate ?? new Date();
-      trusted = await verifyChain(pkijs, certificates, trustedCerts, checkDate);
+      // pkijs zincir motoru `certs` dizisinin SON elemanını uç sertifika alır;
+      // signer'ın sertifikası sonda kalacak şekilde kendi zincirini ver.
+      const chain = [...certificates.filter((item) => item !== cert), cert];
+      trusted = await verifyChain(pkijs, chain, trustedCerts, checkDate);
     }
 
     const uniqueReasons = Array.from(new Set(reasons));
@@ -667,7 +677,9 @@ function ecdsaRawToDer(raw: Uint8Array): Uint8Array {
  * (DER CMS SignedData) üretir.
  *
  * Signed attrs: `contentType(data)`, `messageDigest(hash(contentBytes))`,
- * `signingTime(UTC)`, `signingCertificateV2(sha256(certificate))`. İmza
+ * `signingTime(UTC)`, `signingCertificateV2(hash(certificate))` — sertifika
+ * özeti de `hashAlgorithm` ile hesaplanır (varsayılan SHA-384; SHA-256/512
+ * desteklenir). İmza
  * algoritması: ECDSA anahtarda `ecdsa-with-SHA<384>` (hashAlgorithm'a göre
  * 256/384/512), RSA anahtarda `sha<384>WithRSAEncryption`. `signer.sign(data)`
  * signedAttrs DER SET'ini alır ve imza baytlarını döner (ECDSA'da RFC 5754
@@ -791,4 +803,283 @@ export async function signUdfDocument(
   const { contentBytes } = await readUdfParts(udfBytes);
   const signSgn = await signUdf(contentBytes, signer);
   return attachUdfSignature(udfBytes, signSgn);
+}
+
+/* --------------------------------------------------------------------------
+ * CMS yardımcıları: attached → detached
+ * -------------------------------------------------------------------------- */
+
+interface DerRange {
+  start: number;
+  end: number;
+  contentStart: number;
+  contentEnd: number;
+  tag: number;
+}
+
+function readDerRange(bytes: Uint8Array, offset: number): DerRange {
+  if (offset >= bytes.length) throw new Error('DER son');
+  const start = offset;
+  const tag = bytes[offset++];
+  if (offset >= bytes.length) throw new Error('DER uzunluk');
+  let length = bytes[offset++];
+  if (length & 0x80) {
+    const count = length & 0x7f;
+    if (count === 0 || count > 4 || offset + count > bytes.length) {
+      throw new Error('DER uzunluk');
+    }
+    length = 0;
+    for (let i = 0; i < count; i += 1) length = (length << 8) | bytes[offset++];
+  }
+  const contentStart = offset;
+  const contentEnd = contentStart + length;
+  if (contentEnd > bytes.length) throw new Error('DER taşma');
+  return { start, end: contentEnd, contentStart, contentEnd, tag };
+}
+
+function readDerRanges(bytes: Uint8Array, parent: DerRange): DerRange[] {
+  const children: DerRange[] = [];
+  let offset = parent.contentStart;
+  while (offset < parent.contentEnd) {
+    const child = readDerRange(bytes, offset);
+    if (child.end > parent.contentEnd) throw new Error('DER çocuk taşma');
+    children.push(child);
+    offset = child.end;
+  }
+  return children;
+}
+
+function rawRange(bytes: Uint8Array, node: DerRange): Uint8Array {
+  return bytes.subarray(node.start, node.end);
+}
+
+/**
+ * Ekli (attached) CMS SignedData'dan `eContent`'i çıkarır (detached kopya).
+ * Zaten detached ise veya DER tanınmıyorsa baytları aynen döner; imzalı
+ * nitelikler ve imza değeri bayt bayt korunur (imza geçerliliği bozulmaz).
+ * MSS operatörlerinin döndürdüğü ekli PKCS#7 yanıtlarını UYAP profilindeki
+ * detached `sign.sgn`'a uyarlamak için kullanılır.
+ */
+export function detachCmsSignature(signSgnBytes: Uint8Array): Uint8Array {
+  const bytes = new Uint8Array(signSgnBytes);
+  try {
+    const root = readDerRange(bytes, 0);
+    if (root.tag !== 0x30) return bytes;
+    const contentInfo = readDerRanges(bytes, root);
+    if (contentInfo.length < 2 || contentInfo[1].tag !== 0xa0) return bytes;
+    const explicit = readDerRanges(bytes, contentInfo[1]);
+    if (!explicit[0] || explicit[0].tag !== 0x30) return bytes;
+    const signedData = explicit[0];
+    const sd = readDerRanges(bytes, signedData);
+    if (sd.length < 4 || sd[2].tag !== 0x30) return bytes;
+    const encapKids = readDerRanges(bytes, sd[2]);
+    if (encapKids.length < 2 || encapKids[1].tag !== 0xa0) return bytes;
+    const newEncap = derTag(0x30, rawRange(bytes, encapKids[0]));
+    const newSignedData = derTag(
+      0x30,
+      concatBytes([
+        ...sd.slice(0, 2).map((node) => rawRange(bytes, node)),
+        newEncap,
+        ...sd.slice(3).map((node) => rawRange(bytes, node)),
+      ]),
+    );
+    return derTag(
+      0x30,
+      concatBytes([rawRange(bytes, contentInfo[0]), derTag(0xa0, newSignedData)]),
+    );
+  } catch {
+    return bytes;
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * AKİS benzeri yerel e-imza köprüsü istemcisi (browser-safe)
+ * -------------------------------------------------------------------------- */
+
+/**
+ * Yerel imza köprüsü varsayılan adresi (`tools/eimza-bridge.mjs` bu portu dinler).
+ * Köprü kullanıcının bilgisayarında çalışır; kart/PIN köprüde kalır, özel
+ * anahtar bu kütüphaneye hiç gelmez.
+ */
+export const DEFAULT_LOCAL_BRIDGE_URL = 'http://127.0.0.1:18725';
+
+type LocalBridgeHash = 'SHA-256' | 'SHA-384' | 'SHA-512';
+
+export interface LocalBridgeOptions {
+  /** Köprü taban URL'i (varsayılan `http://127.0.0.1:18725`). */
+  bridgeUrl?: string;
+  /** Test/DI için fetch enjeksiyonu. */
+  fetch?: typeof fetch;
+}
+
+export interface LocalBridgeCertificate {
+  id: string;
+  subject?: string;
+  serialNumber?: string;
+  /** DER X.509 sertifika. */
+  certificate: Uint8Array;
+}
+
+export interface LocalBridgeSignerOptions extends LocalBridgeOptions {
+  /** Seçilecek sertifika kimliği (verilmezse ilk sertifika). */
+  certificateId?: string;
+  /** CMS özet algoritması; köprü imzayı bu hash ile üretir (varsayılan SHA-384). */
+  hashAlgorithm?: LocalBridgeHash;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(value: string): Uint8Array {
+  const binary = atob(value);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+function bridgeFetch(options: LocalBridgeOptions): typeof fetch {
+  const impl = options.fetch ?? (typeof fetch === 'function' ? fetch : undefined);
+  if (!impl) throw new SignatureError('Yerel imza köprüsü için fetch kullanılamıyor');
+  return impl;
+}
+
+function bridgeBaseUrl(options: LocalBridgeOptions): string {
+  return (options.bridgeUrl ?? DEFAULT_LOCAL_BRIDGE_URL).replace(/\/+$/, '');
+}
+
+async function bridgeRequest(
+  options: LocalBridgeOptions,
+  path: string,
+  init: RequestInit,
+): Promise<Response> {
+  const impl = bridgeFetch(options);
+  try {
+    return await impl(`${bridgeBaseUrl(options)}${path}`, init);
+  } catch {
+    throw new SignatureError(
+      `Yerel imza köprüsüne ulaşılamadı (${bridgeBaseUrl(options)}). AKİS benzeri köprü uygulamasının açık olduğundan emin olun.`,
+    );
+  }
+}
+
+/**
+ * Yerel köprüdeki sertifikaları listeler (`GET /certificates`). Köprü kapalıysa
+ * veya yanıt geçersizse Türkçe `SignatureError` fırlatır.
+ */
+export async function listLocalBridgeCertificates(
+  options: LocalBridgeOptions = {},
+): Promise<LocalBridgeCertificate[]> {
+  const response = await bridgeRequest(options, '/certificates', {
+    method: 'GET',
+  });
+  if (!response.ok) {
+    throw new SignatureError(
+      `Yerel imza köprüsü sertifika listesini veremedi (${response.status}).`,
+    );
+  }
+  let payload: { certificates?: unknown };
+  try {
+    payload = (await response.json()) as { certificates?: unknown };
+  } catch {
+    throw new SignatureError('Yerel imza köprüsü geçersiz yanıt döndü.');
+  }
+  const raw = Array.isArray(payload?.certificates) ? payload.certificates : [];
+  const certificates: LocalBridgeCertificate[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const record = item as Record<string, unknown>;
+    const id = typeof record.id === 'string' ? record.id : '';
+    const base64 = typeof record.certificate === 'string' ? record.certificate : '';
+    if (!id || !base64) continue;
+    try {
+      const certificate = base64ToBytes(base64);
+      if (!certificate.length) continue;
+      certificates.push({
+        id,
+        ...(typeof record.subject === 'string' ? { subject: record.subject } : {}),
+        ...(typeof record.serialNumber === 'string' ? { serialNumber: record.serialNumber } : {}),
+        certificate,
+      });
+    } catch {
+      /* bozuk sertifika girdisini atla */
+    }
+  }
+  return certificates;
+}
+
+/**
+ * Yerel köprüden bir sertifika seçip `signUdf`/`signUdfDocument` için
+ * `UdfSignerInput` üretir. `sign(data)` çağrısı köprüye `POST /sign` atar;
+ * kart/PIN işlemi köprü tarafında yapılır.
+ */
+export async function createLocalBridgeSigner(
+  options: LocalBridgeSignerOptions = {},
+): Promise<UdfSignerInput> {
+  const hashAlgorithm = options.hashAlgorithm ?? 'SHA-384';
+  const certificates = await listLocalBridgeCertificates(options);
+  if (certificates.length === 0) {
+    throw new SignatureError('Yerel imza köprüsünde kullanılabilir sertifika bulunamadı.');
+  }
+  const selected = options.certificateId
+    ? certificates.find((item) => item.id === options.certificateId)
+    : certificates[0];
+  if (!selected) {
+    throw new SignatureError(
+      `Yerel imza köprüsünde sertifika bulunamadı: ${options.certificateId}`,
+    );
+  }
+  return {
+    certificate: selected.certificate,
+    hashAlgorithm,
+    sign: async (data: Uint8Array): Promise<Uint8Array> => {
+      const response = await bridgeRequest(options, '/sign', {
+        method: 'POST',
+        // text/plain: CORS preflight tetiklemez (köprü localhost'ta).
+        headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+        body: JSON.stringify({
+          certificateId: selected.id,
+          hashAlgorithm,
+          data: bytesToBase64(data),
+        }),
+      });
+      let payload: { signature?: unknown; error?: unknown } = {};
+      try {
+        payload = (await response.json()) as typeof payload;
+      } catch {
+        /* aşağıda hata */
+      }
+      if (!response.ok) {
+        const message =
+          typeof payload.error === 'string' && payload.error
+            ? payload.error
+            : `Yerel imza köprüsü imzalamayı reddetti (${response.status}).`;
+        throw new SignatureError(message);
+      }
+      if (typeof payload.signature !== 'string' || !payload.signature) {
+        throw new SignatureError('Yerel imza köprüsü imza döndürmedi.');
+      }
+      try {
+        const signature = base64ToBytes(payload.signature);
+        if (!signature.length) throw new Error('boş imza');
+        return signature;
+      } catch {
+        throw new SignatureError('Yerel imza köprüsü geçersiz imza döndürdü.');
+      }
+    },
+  };
+}
+
+/** `content.xml` baytları için yerel köprüyle imza üretir (client-only). */
+export async function signUdfWithLocalBridge(
+  contentBytes: Uint8Array,
+  options: LocalBridgeSignerOptions = {},
+): Promise<Uint8Array> {
+  const signer = await createLocalBridgeSigner(options);
+  return signUdf(contentBytes, signer);
 }

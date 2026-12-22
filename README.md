@@ -452,6 +452,27 @@ const signedUdf = await signUdfDocument(udfBytes, {
 - `sign.sgn`'ı olmayan UDF `verifyUdfSignature`'da `signature-missing` döner
   (fırlatmaz); bozuk CMS `cms-unreadable` döner.
 
+**AKİS benzeri yerel köprü (tarayıcıda kart imzası):** Özel anahtar ve PIN
+kullanıcının bilgisayarındaki yerel köprüde kalır (`tools/eimza-bridge.mjs`,
+varsayılan `http://127.0.0.1:18725`); tarayıcı yalnız imzalanacak DER
+baytlarını gönderir, CMS zarfını yine bu kütüphane üretir:
+
+```typescript
+import {
+  listLocalBridgeCertificates,
+  createLocalBridgeSigner,
+  signUdfDocument,
+  detachCmsSignature,
+} from 'js-udf-tools/signature';
+
+const certs = await listLocalBridgeCertificates(); // [{ id, subject, certificate }]
+const signer = await createLocalBridgeSigner({ certificateId: certs[0].id });
+const signedUdf = await signUdfDocument(udfBytes, signer);
+
+// MSS operatörlerinin ekli (attached) PKCS#7 yanıtını UYAP detached profiline çevirir:
+const detached = detachCmsSignature(attachedCms);
+```
+
 ### 10. Tarayıcı adaptörü (`js-udf-tools/browser`)
 
 `fs` içermez; Vite/webpack/Next istemci paketleri için kullanılır. Bellek içi

@@ -132,6 +132,44 @@ describe('verifyUdfSignature (SPEC §10.4)', () => {
     expect(result.signers[0].reasons).toContain('certificate-time-invalid');
   });
 
+  it('çoklu imzalayanlı geçerli belgede tüm signer’lar valid+trusted olur', async () => {
+    const result = await verifyUdfSignature(
+      await makeUdf({ signSgn: fixtureBytes('multi.sgn') }),
+      { trustedCertificates: [fixtureBytes('root.der')] },
+    );
+    expect(result.hasSignature).toBe(true);
+    expect(result.valid).toBe(true);
+    expect(result.trusted).toBe(true);
+    expect(result.signers).toHaveLength(2);
+    expect(result.signers.map((signer) => signer.commonName)).toEqual([
+      'TEST İMZALAYAN',
+      'TEST RSA İMZALAYAN',
+    ]);
+    for (const signer of result.signers) {
+      expect(signer).toMatchObject({ valid: true, trusted: true });
+    }
+  });
+
+  it('çoklu imzalayanlı belgede trusted her signer’ın kendi zincirinden hesaplanır', async () => {
+    // multi-mixed.sgn: signer 0 geçerli sertifika, signer 1 süresi geçmiş
+    // sertifika; CMS sertifika listesinde geçerli olan önce gelir. Zincir
+    // motoru uç sertifikayı listenin son elemanından seçtiği için eski kod
+    // her iki signer için de süresi geçmiş sertifikayı ölçüyordu.
+    const result = await verifyUdfSignature(
+      await makeUdf({ signSgn: fixtureBytes('multi-mixed.sgn') }),
+      { trustedCertificates: [fixtureBytes('root.der')] },
+    );
+    expect(result.signers.map((signer) => signer.commonName)).toEqual([
+      'TEST SURESI GECMIS',
+      'TEST İMZALAYAN',
+    ]);
+    expect(result.signers[0]).toMatchObject({ valid: false, trusted: false });
+    expect(result.signers[0].reasons).toContain('certificate-time-invalid');
+    expect(result.signers[1]).toMatchObject({ valid: true, trusted: true });
+    expect(result.valid).toBe(false);
+    expect(result.trusted).toBe(false);
+  });
+
   it('imza yoksa signature-missing döner (fırlatmaz)', async () => {
     const result = await verifyUdfSignature(await makeUdf({ signSgn: null }));
     expect(result.hasSignature).toBe(false);
