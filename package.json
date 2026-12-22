@@ -1,6 +1,6 @@
 {
   "name": "js-udf-tools",
-  "version": "0.12.1",
+  "version": "0.12.2",
   "description": "UYAP UDF converter library: HTML/PDF/DOCX to UDF and UDF to HTML for Node.js, browser and React Native",
   "main": "dist/index.js",
   "module": "dist/index.mjs",

@@ -2,6 +2,11 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.2] — 2026-12-22
+
+### Değişenler
+- README: HTML↔UDF, PDF→UDF, DOCX→UDF, HTML→DOCX için peer bağımlılık ve Node/tarayıcı/RN ortam tablosu.
+
 ## [0.12.1] — 2026-12-22
 
 ### Değişenler
@@ -318,3 +323,4 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.11.2]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.11.2
 [0.12.0]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.0
 [0.12.1]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.1
+[0.12.2]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.2
