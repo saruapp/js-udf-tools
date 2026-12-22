@@ -2,6 +2,11 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.11.2] — 2026-12-22
+
+### Değişenler
+- verifyChain signer-bazlı trusted (çoklu imza), RSA rsaEncryption signatureAlgorithm desteği, detachCmsSignature (ekli CMS→detached) ve AKİS benzeri yerel imza köprüsü istemcisi (listLocalBridgeCertificates/createLocalBridgeSigner/signUdfWithLocalBridge).
+
 ## [0.11.1] — 2026-12-21
 
 ### Değişenler
@@ -300,3 +305,4 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.10.3]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.10.3
 [0.11.0]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.11.0
 [0.11.1]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.11.1
+[0.11.2]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.11.2
