@@ -778,4 +778,4 @@ Ayrıntılı sürüm kaydı: [CHANGELOG.md](./CHANGELOG.md)
 
 ## Lisans
 
-MIT
+[MIT + NO CLAUDE (MITNC-1.0)](https://github.com/the-shop/mitnc) — [`LICENSE`](./LICENSE)
