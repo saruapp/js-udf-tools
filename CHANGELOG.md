@@ -2,6 +2,11 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.3] — 2026-12-23
+
+### Değişenler
+- Lisans MIT → MIT + NO CLAUDE (MITNC-1.0).
+
 ## [0.12.2] — 2026-12-22
 
 ### Değişenler
@@ -324,3 +329,4 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.12.0]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.0
 [0.12.1]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.1
 [0.12.2]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.2
+[0.12.3]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.3
