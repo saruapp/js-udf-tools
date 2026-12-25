@@ -10,10 +10,17 @@
  * const signedUdf = await signUdfDocument(udfBytes, signer);
  * ```
  */
-import { createPrivateKey, sign as cryptoSign, X509Certificate } from 'node:crypto';
+import { createHash, createPrivateKey, sign as cryptoSign, X509Certificate } from 'node:crypto';
 import { SignatureError, type UdfSignerInput } from './signature';
 
 export type NodeHashAlgorithm = 'SHA-256' | 'SHA-384' | 'SHA-512';
+
+/** PKCS#1 v1.5 DigestInfo önekleri (RFC 8017 §9.2; CKM_RSA_PKCS girdisi). */
+const RSA_DIGEST_INFO_PREFIX: Record<NodeHashAlgorithm, Buffer> = {
+  'SHA-256': Buffer.from('3031300d060960864801650304020105000420', 'hex'),
+  'SHA-384': Buffer.from('3041300d060960864801650304020205000430', 'hex'),
+  'SHA-512': Buffer.from('3051300d060960864801650304020305000440', 'hex'),
+};
 
 const HASH_NAMES: Record<NodeHashAlgorithm, string> = {
   'SHA-256': 'sha256',
@@ -131,8 +138,9 @@ export interface Pkcs11Signer extends UdfSignerInput {
 
 interface Pkcs11Entry {
   id: string;
-  slot: number;
-  keyId?: Uint8Array;
+  /** pkcs11js 2.x slot handle'ı Buffer olarak döner (1.x sayı); C_OpenSession'a aynen verilir. */
+  slot: Buffer | number;
+  keyId?: Buffer;
   subject?: string;
   serialNumber?: string;
   certificate: Uint8Array;
@@ -162,7 +170,7 @@ interface Pkcs11Handle {
     template: Array<{ type: number }>,
   ): Array<{ type: number; value?: Uint8Array }>;
   C_SignInit(session: unknown, mechanism: { mechanism: number }, key: unknown): void;
-  C_Sign(session: unknown, data: Buffer): Uint8Array;
+  C_Sign(session: unknown, data: Buffer, signature: Buffer): Uint8Array;
 }
 
 async function loadPkcs11js(): Promise<Pkcs11jsModule> {
@@ -251,8 +259,8 @@ function scanCertificates(
             }
             entries.push({
               id: `pkcs11-${symbolKey(slot)}-${index}`,
-              slot: typeof slot === 'number' ? slot : Number(slot),
-              ...(idValue?.length ? { keyId: new Uint8Array(idValue) } : {}),
+              slot: typeof slot === 'number' ? slot : Buffer.from(slot as Uint8Array),
+              ...(idValue?.length ? { keyId: Buffer.from(idValue) } : {}),
               ...(subject ? { subject } : {}),
               ...(serialNumber ? { serialNumber } : {}),
               certificate,
@@ -279,6 +287,8 @@ function scanCertificates(
 }
 
 function symbolKey(value: unknown): string {
+  if (Buffer.isBuffer(value)) return value.toString('hex');
+  if (value instanceof Uint8Array) return Buffer.from(value).toString('hex');
   if (typeof value === 'number' || typeof value === 'string') return String(value);
   return 'slot';
 }
@@ -358,28 +368,25 @@ export async function createPkcs11Signer(options: Pkcs11SignerOptions): Promise<
         while ((key = pkcs11.C_FindObjects(session))) break;
         pkcs11.C_FindObjectsFinal(session);
         if (!key) throw new SignatureError('PKCS#11: özel anahtar bulunamadı');
-        const mechanismName =
-          selected.keyType === 'ec'
-            ? (
-                {
-                  'SHA-256': 'CKM_SHA256_ECDSA',
-                  'SHA-384': 'CKM_SHA384_ECDSA',
-                  'SHA-512': 'CKM_SHA512_ECDSA',
-                } as const
-              )[hashAlgorithm]
-            : (
-                {
-                  'SHA-256': 'CKM_SHA256_RSA_PKCS',
-                  'SHA-384': 'CKM_SHA384_RSA_PKCS',
-                  'SHA-512': 'CKM_SHA512_RSA_PKCS',
-                } as const
-              )[hashAlgorithm];
+        // Kartların çoğu (AKİS dahil) yalnız temel mekanizmaları sunar:
+        // `CKM_SHA*_RSA_PKCS`/`CKM_SHA*_ECDSA` yoktur. Özeti burada hesaplayıp
+        // RSA'ya PKCS#1 v1.5 DigestInfo, ECDSA'ya ham özet veririz.
+        const digest = createHash(HASH_NAMES[hashAlgorithm]).update(data).digest();
+        const mechanismName = selected.keyType === 'ec' ? 'CKM_ECDSA' : 'CKM_RSA_PKCS';
         const mechanism = constants[mechanismName];
         if (mechanism === undefined) {
           throw new SignatureError(`PKCS#11 imza mekanizması desteklenmiyor: ${mechanismName}`);
         }
+        const signInput =
+          selected.keyType === 'ec'
+            ? digest
+            : Buffer.concat([RSA_DIGEST_INFO_PREFIX[hashAlgorithm], digest]);
         pkcs11.C_SignInit(session, { mechanism }, key);
-        const signature = pkcs11.C_Sign(session, Buffer.from(data));
+        // pkcs11js 2.x C_Sign üçüncü argüman olarak çıktı buffer'ı ister ve
+        // imza uzunluğuna kırpılmış alt diziyi döner (ECDSA r‖s en çok 160 B,
+        // RSA 2688 bit'e kadar 336 B; 1024 B güvenli üst sınır).
+        const signatureBuffer = Buffer.alloc(1024);
+        const signature = pkcs11.C_Sign(session, signInput, signatureBuffer);
         if (!signature?.length) throw new SignatureError('PKCS#11 boş imza döndü');
         return new Uint8Array(signature);
       } catch (error) {

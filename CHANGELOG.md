@@ -2,6 +2,12 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.4] — 2026-12-25
+
+### Değişenler
+- `signature-node` PKCS#11: pkcs11js 2.x slot/oturum handle'ları Buffer olarak korunur (önce `Number(slot)` → NaN, `C_OpenSession` "Argument 0 ... Should be a Buffer" veriyordu); `CKA_ID` Buffer geçilir; `C_Sign` çıktı buffer'ı verilir.
+- AKİS uyumu: birleşik `CKM_SHA*_RSA_PKCS`/`CKM_SHA*_ECDSA` yerine özet istemcide hesaplanır; RSA'da PKCS#1 v1.5 DigestInfo ile `CKM_RSA_PKCS`, ECDSA'da ham özetle `CKM_ECDSA`.
+
 ## [0.12.3] — 2026-12-23
 
 ### Değişenler
@@ -330,3 +336,4 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.12.1]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.1
 [0.12.2]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.2
 [0.12.3]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.3
+[0.12.4]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.4
