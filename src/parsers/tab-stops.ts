@@ -1,13 +1,13 @@
 /**
  * UDF tab durakları (`TabSet`) → HTML.
  *
- * UDF `TabSet` mutlak durakları (pt) ve Word varsayılan 36pt (720 twip) sekme
+ * UDF `TabSet` mutlak durakları (pt) ve UYAP'ın varsayılan 72pt (1 inç) sekme
  * ızgarası HTML/CSS ile tek başına ifade edilemez (`tab-size` yalnız tek
  * karakter genişliği verir; tarayıcı varsayılanı 8 karakterdir). Bu yüzden:
  *
  * 1. Renderer, `TabSet` duraklarını `data-tab-stops="36,105"` olarak taşır.
  * 2. Tarayıcıda küçük bir betik her sekmenin genişliğini hedef durağa (veya
- *    `TabSet` yoksa 36pt ızgarasına) göre ölçüp ayarlar (`.udf-tab` span'i
+ *    `TabSet` yoksa 72pt ızgarasına) göre ölçüp ayarlar (`.udf-tab` span'i
  *    `inline-block` genişliği). Ham `\t` metinleri önce `.udf-tab`'a sarılır.
  *
  * `TabSet` olmayan paragraflarda ham `\t` yoksa dokunulmaz.
@@ -158,11 +158,12 @@ export const PT_TO_PX = 96 / 72;
  */
 function expandUdfTabStopsImpl(root: any): void {
   const PT = 96 / 72;
-  // Word/OOXML varsayılan sekme durağı 720 twip = 36pt. UYAP belgelerinde
-  // `TabSet`/`<tab/>` olmadan CDATA'da ham `\t` bulunabilir; Word bu sekmeleri
-  // metin alanı solundan 36pt'in katlarına oturtur (tarayıcının `tab-size`'ı
-  // 8 karakterdir ve UYAP hizasını bozar).
-  const DEFAULT_TAB_STOP = 36 * PT;
+  // UYAP Doküman Editörü (Java Swing `TabSet`) varsayılan sekme durağı
+  // 72pt = 1 inçtir (UYAP PDF ölçümü: baştaki `\t` sonrası metin sayfa sol
+  // kenarından 72pt, `:` sütunları 144/216pt = 72pt katları). UYAP belgeleri
+  // `TabSet`/`<tab/>` yazmadan CDATA'da ham `\t` taşır; tarayıcının `tab-size`
+  // varsayılanı (8 karakter) UYAP hizasını bozar.
+  const DEFAULT_TAB_STOP = 72 * PT;
   const BLOCK_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, li, td, th';
 
   /**
@@ -241,7 +242,7 @@ function expandUdfTabStopsImpl(root: any): void {
       const start = (tab.getBoundingClientRect().left - base) / scale + marginLeft;
       let target = -1;
       if (hasDefaultGrid) {
-        // Varsayılan 36pt ızgarası: başlangıçtan büyük ilk kat.
+        // Varsayılan 72pt (1 inç) ızgarası: başlangıçtan büyük ilk kat.
         target = (Math.floor((start + 0.5) / DEFAULT_TAB_STOP) + 1) * DEFAULT_TAB_STOP;
       } else {
         for (let s = 0; s < stops.length; s += 1) {
@@ -286,14 +287,17 @@ export function expandUdfTabStops(root?: any): void {
  * Aynı davranışın kendi kendine yeten betik sürümü (HTML'e gömülür).
  * `document.readyState` hazırsa hemen, değilse DOMContentLoaded'da çalışır.
  */
+const TAB_STOP_RERUN = '(' + expandUdfTabStopsImpl.toString() + ')(document);';
+
 export const UDF_TAB_STOP_SCRIPT =
-  '(' +
-  expandUdfTabStopsImpl.toString() +
-  ')' +
-  '(document);' +
-  'if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",function(){(' +
-  expandUdfTabStopsImpl.toString() +
-  ')(document);});}';
+  TAB_STOP_RERUN +
+  'if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",function(){' +
+  TAB_STOP_RERUN +
+  '});}' +
+  '(function(){var view=document.defaultView||window;if(view&&view.addEventListener){' +
+  'var align=function(){' +
+  TAB_STOP_RERUN +
+  '};view.addEventListener("load",align);view.addEventListener("resize",align);}})();';
 
 /** Betiği HTML'e gömer (kendi ürettiğimiz belgeler; dış girdi yok). */
 export function injectTabStopScript(html: string): string {

@@ -187,20 +187,81 @@ describe('expandUdfTabStops — küçültülmüş sayfa', () => {
     expect(100 + width).toBeCloseTo(165 * PT, 3);
   });
 
-  it('TabSet yokken varsayılan 36pt (720 twip) ızgarasına oturtur', () => {
-    // 30 px etiket → ilk durak 36pt (48 px); genişlik 18 px.
+  it('TabSet yokken varsayılan 72pt (1 inç) ızgarasına oturtur', () => {
+    // 30 px etiket → ilk durak 72pt (96 px); genişlik 66 px.
     const first = Number.parseFloat(measure(30, 1, { stops: '' }).style.width);
-    expect(30 + first).toBeCloseTo(36 * PT, 3);
-    // 100 px etiket 36pt/72pt duraklarını geçmiştir → 108pt (144 px).
+    expect(30 + first).toBeCloseTo(72 * PT, 3);
+    // 100 px etiket 72pt (96 px) durağını geçmiştir → 144pt (192 px).
     const next = Number.parseFloat(measure(100, 0.45, { stops: '' }).style.width);
-    expect(100 + next).toBeCloseTo(108 * PT, 3);
-    // Girintili paragrafta ızgara metin alanından ölçülür: 48 + 90 + width = 144 px.
+    expect(100 + next).toBeCloseTo(144 * PT, 3);
+    // Girintili paragrafta ızgara metin alanından ölçülür: 48 + 90 = 138 px → 144pt.
     const indented = Number.parseFloat(measure(90, 0.45, { stops: '', indent: 48 }).style.width);
-    expect(48 + 90 + indented).toBeCloseTo(108 * PT, 3);
+    expect(48 + 90 + indented).toBeCloseTo(144 * PT, 3);
   });
 
   it('görünmeyen (genişliği 0) paragrafta geçersiz genişlik yazılmaz', () => {
     const width = Number.parseFloat(measure(0, 1, { offsetWidth: 0 }).style.width);
     expect(width).toBeCloseTo(165 * PT, 3);
+  });
+});
+
+/** Sayfa ölçüsü betikten sonra belli olunca iki noktalar yeniden hizalanır (SPEC §9.74, AK12). */
+describe('tab-durak betiği — yeniden hizalama', () => {
+  /** `Etiket<sekme>: değer` satırı; sekme, etiket kadar içeriden başlar. */
+  function page(labels: number[]) {
+    let ready = false;
+    const listeners: Record<string, Array<() => void>> = {};
+    const listen = (type: string, run: () => void) => {
+      (listeners[type] ??= []).push(run);
+    };
+    const window = {
+      addEventListener: listen,
+      getComputedStyle: () => ({ paddingLeft: '0' }),
+    };
+    const document: Record<string, unknown> = {
+      readyState: 'loading',
+      defaultView: window,
+      addEventListener: listen,
+      createTreeWalker: () => ({ nextNode: () => null }),
+    };
+    const tabs = labels.map((label) => ({
+      style: {} as Record<string, string>,
+      getBoundingClientRect: () => ({ left: ready ? label : 0 }),
+    }));
+    document.querySelectorAll = () =>
+      tabs.map((tab) => ({
+        ownerDocument: document,
+        offsetWidth: ready ? 600 : 0,
+        getAttribute: () => '165',
+        getBoundingClientRect: () => ({ left: 0, width: ready ? 600 : 0 }),
+        querySelectorAll: () => [tab],
+      }));
+    new Function('document', 'window', 'addEventListener', UDF_TAB_STOP_SCRIPT)(
+      document,
+      window,
+      listen,
+    );
+    const fire = (type: string) => (listeners[type] ?? []).forEach((run) => run());
+    fire('DOMContentLoaded');
+    /** İki noktaların sayfadaki yeri (px). */
+    const colons = () => tabs.map((tab, i) => labels[i] + Number.parseFloat(tab.style.width));
+    return { fire, colons, layout: () => (ready = true) };
+  }
+
+  it.each(['load', 'resize'])('%s sonrası bütün iki noktalar 165 pt durağındadır', (event) => {
+    const view = page([60, 150]);
+    view.layout();
+    view.fire(event);
+    expect(view.colons()).toEqual([220, 220]);
+  });
+
+  it('ölçü baştan belliyse tekrar hesaplamak sonucu bozmaz', () => {
+    const view = page([60, 150]);
+    view.layout();
+    view.fire('DOMContentLoaded');
+    const first = view.colons();
+    view.fire('load');
+    view.fire('resize');
+    expect(view.colons()).toEqual(first);
   });
 });

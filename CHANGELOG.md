@@ -2,6 +2,11 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.9] — 2026-12-26
+
+### Düzeltilenler
+- `expandUdfTabStops`: `TabSet` olmayan paragraflarda varsayılan sekme durağı **72pt (1 inç)** yapıldı. UYAP Doküman Editörü (Java Swing `TabSet`) sekmeleri 72pt katlarına (72/144/216…) oturtuyor; 36pt'lik varsayım UYAP PDF'iyle uyuşmuyordu (ölçüm: `:` sütunları sayfa solundan 144/216pt, satır başı `\t` 72pt). Ayrıca gömülü betik `load`/`resize` olaylarında sekmeleri yeniden hizalar (sayfa ölçüsü/ölçek sonradan belli olduğunda).
+
 ## [0.12.8] — 2026-12-26
 
 ### Düzeltilenler
@@ -360,4 +365,5 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.12.6]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.6
 [0.12.7]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.7
 [0.12.8]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.8
+[0.12.9]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.9
 [0.12.4]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.4
