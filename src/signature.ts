@@ -698,10 +698,19 @@ function isDerEcdsaSignature(bytes: Uint8Array): boolean {
  * r||s). `certificate`/`contentBytes` boşsa veya anahtar türü desteklenmiyorsa
  * `SignatureError`; peer yoksa `SignatureUnavailableError`.
  */
-export async function signUdf(
+/**
+ * Yeni `SignerInfo` + sertifika + özet algoritması üretir (imza CMS'in
+ * dışında paketlenmeden). `signUdf` tek imzalı, `signUdfDocument` eş-imza
+ * (mevcut imzalara ekleme) için kullanır.
+ */
+async function buildSignerData(
   contentBytes: Uint8Array,
   signer: UdfSignerInput,
-): Promise<Uint8Array> {
+): Promise<{
+  signerInfo: Uint8Array;
+  certificates: Uint8Array[];
+  digestAlgorithm: Uint8Array;
+}> {
   const { pkijs, subtle } = await loadCrypto();
   if (!contentBytes?.length) throw new SignatureError('İmzalanacak içerik boş');
   if (!signer?.certificate?.length) {
@@ -792,32 +801,148 @@ export async function signUdf(
     derOctetString(signatureBytes),
   ]);
 
-  const certDers: Uint8Array[] = [
+  const certificates = [
     new Uint8Array(signer.certificate),
     ...(signer.certificates ?? []).map((bytes) => new Uint8Array(bytes)),
-  ].sort(compareDer);
+  ];
+  return { signerInfo, certificates, digestAlgorithm: digestAlgDer };
+}
+
+/**
+ * SPEC §10.5 — tek imzalı detached CAdES-BES `sign.sgn` (DER CMS SignedData)
+ * üretir. Birden fazla imza gerekiyorsa `signUdfDocument` kullanın.
+ */
+export async function signUdf(
+  contentBytes: Uint8Array,
+  signer: UdfSignerInput,
+): Promise<Uint8Array> {
+  const built = await buildSignerData(contentBytes, signer);
   const signedData = derSequence([
     derInteger(1),
-    derSetSorted([digestAlgDer]),
+    derSetSorted([built.digestAlgorithm]),
     derSequence([derOid(OID_DATA)]),
-    derTag(0xa0, concatBytes(certDers)),
-    derSetSorted([signerInfo]),
+    derTag(0xa0, concatBytes([...built.certificates].sort(compareDer))),
+    derSetSorted([built.signerInfo]),
   ]);
   const contentInfo = derSequence([derOid(OID_SIGNED_DATA), derTag(0xa0, signedData)]);
   return contentInfo;
 }
 
+function dedupeDer(items: Uint8Array[]): Uint8Array[] {
+  const out: Uint8Array[] = [];
+  for (const item of items) {
+    if (!out.some((existing) => bytesEqual(existing, item))) out.push(item);
+  }
+  return out;
+}
+
+/**
+ * Mevcut `sign.sgn` CMS SignedData'yı bozmadan yeni `SignerInfo` + sertifika
+ * ekler. Eski `signerInfos`/sertifikalar bayt bayt korunur (imzaları
+ * geçerli kalır); digestAlgorithms/signerInfos/certificates DER SET sırasına
+ * göre yeniden sıralanır.
+ */
+async function appendSignatureToCms(
+  existingBytes: Uint8Array,
+  contentBytes: Uint8Array,
+  signer: UdfSignerInput,
+): Promise<Uint8Array> {
+  const invalid = new SignatureError('Mevcut imza okunamadı; yeni imza eklenemedi');
+  let root: DerRange;
+  try {
+    root = readDerRange(existingBytes, 0);
+    if (root.tag !== 0x30 || root.end !== existingBytes.length) throw new Error('root');
+  } catch {
+    throw invalid;
+  }
+  let fields: DerRange[];
+  let ci: DerRange[];
+  let sdNode: DerRange | undefined;
+  try {
+    ci = readDerRanges(existingBytes, root);
+    if (
+      ci.length < 2 ||
+      ci[1].tag !== 0xa0 ||
+      !bytesEqual(rawRange(existingBytes, ci[0]), derOid(OID_SIGNED_DATA))
+    ) {
+      throw invalid;
+    }
+    sdNode = readDerRanges(existingBytes, ci[1])[0];
+    if (!sdNode || sdNode.tag !== 0x30) throw invalid;
+    fields = readDerRanges(existingBytes, sdNode);
+    if (fields.length < 4 || fields[0].tag !== 0x02 || fields[1].tag !== 0x31) {
+      throw invalid;
+    }
+    const encap = readDerRanges(existingBytes, fields[2]);
+    if (
+      fields[2].tag !== 0x30 ||
+      !encap[0] ||
+      !bytesEqual(rawRange(existingBytes, encap[0]), derOid(OID_DATA))
+    ) {
+      throw invalid;
+    }
+  } catch (error) {
+    if (error instanceof SignatureError) throw error;
+    throw invalid;
+  }
+
+  let certsNode: DerRange | undefined;
+  let crlsNode: DerRange | undefined;
+  let signerInfosNode: DerRange | undefined;
+  for (let i = 3; i < fields.length; i += 1) {
+    const tag = fields[i].tag;
+    if (tag === 0xa0) certsNode = fields[i];
+    else if (tag === 0xa1) crlsNode = fields[i];
+    else if (tag === 0x31) signerInfosNode = fields[i];
+  }
+  if (!signerInfosNode) throw invalid;
+
+  const existingDigestAlgs = readDerRanges(existingBytes, fields[1]).map((node) =>
+    rawRange(existingBytes, node),
+  );
+  const existingSignerInfos = readDerRanges(existingBytes, signerInfosNode).map((node) =>
+    rawRange(existingBytes, node),
+  );
+  const existingCerts = certsNode
+    ? readDerRanges(existingBytes, certsNode).map((node) => rawRange(existingBytes, node))
+    : [];
+
+  const built = await buildSignerData(contentBytes, signer);
+  const digestAlgorithms = dedupeDer([...existingDigestAlgs, built.digestAlgorithm]);
+  const certificates = dedupeDer([...existingCerts, ...built.certificates]);
+  const signerInfos = [...existingSignerInfos, built.signerInfo];
+
+  const signedDataParts: Uint8Array[] = [
+    rawRange(existingBytes, fields[0]),
+    derSetSorted(digestAlgorithms),
+    rawRange(existingBytes, fields[2]),
+  ];
+  if (certificates.length > 0) {
+    signedDataParts.push(derTag(0xa0, concatBytes([...certificates].sort(compareDer))));
+  }
+  if (crlsNode) signedDataParts.push(rawRange(existingBytes, crlsNode));
+  signedDataParts.push(derSetSorted(signerInfos));
+
+  const signedData = derSequence(signedDataParts);
+  return derSequence([rawRange(existingBytes, ci[0]), derTag(0xa0, signedData)]);
+}
+
 /**
  * SPEC §10.5 — UDF'nin `content.xml` baytlarını değiştirmeden imzalar ve
- * `sign.sgn`'ı yapıştırır (varsa eskiyi değiştirir). Dönen UDF
- * `verifyUdfSignature` ile `valid: true` verir.
+ * `sign.sgn`'a yapıştırır. Belgede geçerli bir `sign.sgn` zaten varsa eski
+ * imzalar **korunur**, yeni imza ek imza (eş-imza) olarak eklenir; yoksa tek
+ * imzalı `sign.sgn` üretilir. Dönen UDF `verifyUdfSignature` ile `valid: true`
+ * verir.
  */
 export async function signUdfDocument(
   udfBytes: Uint8Array,
   signer: UdfSignerInput,
 ): Promise<Uint8Array> {
-  const { contentBytes } = await readUdfParts(udfBytes);
-  const signSgn = await signUdf(contentBytes, signer);
+  const { contentBytes, signSgnBytes } = await readUdfParts(udfBytes);
+  const signSgn =
+    signSgnBytes && signSgnBytes.length > 0
+      ? await appendSignatureToCms(signSgnBytes, contentBytes, signer)
+      : await signUdf(contentBytes, signer);
   return attachUdfSignature(udfBytes, signSgn);
 }
 

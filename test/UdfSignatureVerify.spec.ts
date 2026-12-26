@@ -44,9 +44,7 @@ async function ecdsaSigner(): Promise<UdfSignerInput> {
   return {
     certificate: fixtureBytes('signer.der'),
     sign: async (data) =>
-      new Uint8Array(
-        await subtle.sign({ name: 'ECDSA', hash: 'SHA-384' }, key, data),
-      ),
+      new Uint8Array(await subtle.sign({ name: 'ECDSA', hash: 'SHA-384' }, key, data)),
   };
 }
 
@@ -61,9 +59,7 @@ async function rsaSigner(): Promise<UdfSignerInput> {
   return {
     certificate: fixtureBytes('rsa-signer.der'),
     sign: async (data) =>
-      new Uint8Array(
-        await subtle.sign({ name: 'RSASSA-PKCS1-v1_5' }, key, data),
-      ),
+      new Uint8Array(await subtle.sign({ name: 'RSASSA-PKCS1-v1_5' }, key, data)),
   };
 }
 
@@ -103,9 +99,7 @@ describe('verifyUdfSignature (SPEC §10.4)', () => {
   });
 
   it('içerik değişince content-mismatch ile geçersiz olur', async () => {
-    const result = await verifyUdfSignature(
-      await makeUdf({ content: tamperContent() }),
-    );
+    const result = await verifyUdfSignature(await makeUdf({ content: tamperContent() }));
     expect(result.hasSignature).toBe(true);
     expect(result.valid).toBe(false);
     expect(result.signers[0].valid).toBe(false);
@@ -113,9 +107,7 @@ describe('verifyUdfSignature (SPEC §10.4)', () => {
   });
 
   it('imza baytı bozulunca invalid-signature döner', async () => {
-    const result = await verifyUdfSignature(
-      await makeUdf({ signSgn: tamperSignature() }),
-    );
+    const result = await verifyUdfSignature(await makeUdf({ signSgn: tamperSignature() }));
     expect(result.hasSignature).toBe(true);
     expect(result.valid).toBe(false);
     const allReasons = [...result.reasons, ...result.signers.flatMap((s) => s.reasons)];
@@ -133,10 +125,9 @@ describe('verifyUdfSignature (SPEC §10.4)', () => {
   });
 
   it('çoklu imzalayanlı geçerli belgede tüm signer’lar valid+trusted olur', async () => {
-    const result = await verifyUdfSignature(
-      await makeUdf({ signSgn: fixtureBytes('multi.sgn') }),
-      { trustedCertificates: [fixtureBytes('root.der')] },
-    );
+    const result = await verifyUdfSignature(await makeUdf({ signSgn: fixtureBytes('multi.sgn') }), {
+      trustedCertificates: [fixtureBytes('root.der')],
+    });
     expect(result.hasSignature).toBe(true);
     expect(result.valid).toBe(true);
     expect(result.trusted).toBe(true);
@@ -180,18 +171,14 @@ describe('verifyUdfSignature (SPEC §10.4)', () => {
   });
 
   it('bozuk CMS cms-unreadable döner', async () => {
-    const result = await verifyUdfSignature(
-      await makeUdf({ signSgn: new Uint8Array([1, 2, 3]) }),
-    );
+    const result = await verifyUdfSignature(await makeUdf({ signSgn: new Uint8Array([1, 2, 3]) }));
     expect(result.hasSignature).toBe(true);
     expect(result.valid).toBe(false);
     expect(result.reasons).toContain('cms-unreadable');
   });
 
   it('signedAttrs’te signingTime yoksa signing-time-missing döner', async () => {
-    const result = await verifyUdfSignature(
-      await makeUdf({ signSgn: fixtureBytes('noattr.sgn') }),
-    );
+    const result = await verifyUdfSignature(await makeUdf({ signSgn: fixtureBytes('noattr.sgn') }));
     expect(result.hasSignature).toBe(true);
     expect(result.valid).toBe(false);
     expect(result.signers[0].reasons).toContain('signing-time-missing');
@@ -203,9 +190,7 @@ describe('verifyUdfSignature (SPEC §10.4)', () => {
     );
     expect(result.hasSignature).toBe(true);
     expect(result.valid).toBe(false);
-    expect(result.signers[0].reasons).toContain(
-      'signer-certificate-missing',
-    );
+    expect(result.signers[0].reasons).toContain('signer-certificate-missing');
   });
 
   it('UDF olmayan girdide hata fırlatır', async () => {
@@ -220,10 +205,7 @@ describe('signUdf / signUdfDocument (SPEC §10.5)', () => {
     const content = fixtureBytes('content.xml');
     const signSgn = await signUdf(content, await ecdsaSigner());
     expect(signSgn[0]).toBe(0x30); // DER SEQUENCE
-    const udf = await attachUdfSignature(
-      await makeUdf({ signSgn: null }),
-      signSgn,
-    );
+    const udf = await attachUdfSignature(await makeUdf({ signSgn: null }), signSgn);
     const result = await verifyUdfSignature(udf);
     expect(result.valid).toBe(true);
     expect(result.signers[0]).toMatchObject({
@@ -237,9 +219,7 @@ describe('signUdf / signUdfDocument (SPEC §10.5)', () => {
     const base = await makeUdf({ signSgn: null });
     const signed = await signUdfDocument(base, await ecdsaSigner());
     expect(
-      Buffer.from(await contentXmlOf(signed)).equals(
-        Buffer.from(await contentXmlOf(base)),
-      ),
+      Buffer.from(await contentXmlOf(signed)).equals(Buffer.from(await contentXmlOf(base))),
     ).toBe(true);
     const result = await verifyUdfSignature(signed);
     expect(result.hasSignature).toBe(true);
@@ -248,10 +228,7 @@ describe('signUdf / signUdfDocument (SPEC §10.5)', () => {
   });
 
   it('RSA anahtarıyla signUdfDocument imzası doğrulanır', async () => {
-    const signed = await signUdfDocument(
-      await makeUdf({ signSgn: null }),
-      await rsaSigner(),
-    );
+    const signed = await signUdfDocument(await makeUdf({ signSgn: null }), await rsaSigner());
     const result = await verifyUdfSignature(signed);
     expect(result.valid).toBe(true);
     expect(result.signers[0]).toMatchObject({
@@ -261,20 +238,55 @@ describe('signUdf / signUdfDocument (SPEC §10.5)', () => {
     });
   });
 
-  it('mevcut imzanın üzerine yeni imza yazar', async () => {
+  it('mevcut imzayı korur, yeni imzayı ek olarak ekler (eş-imza)', async () => {
+    const base = await makeUdf({ signSgn: fixtureBytes('signed.sgn') });
+    const signed = await signUdfDocument(base, await rsaSigner());
+    expect(
+      Buffer.from(await contentXmlOf(signed)).equals(Buffer.from(await contentXmlOf(base))),
+    ).toBe(true);
+    const result = await verifyUdfSignature(signed);
+    expect(result.signers).toHaveLength(2);
+    expect(result.signers.map((signer) => signer.commonName).sort()).toEqual(
+      ['TEST İMZALAYAN', 'TEST RSA İMZALAYAN'].sort(),
+    );
+    expect(result.signers.every((signer) => signer.valid)).toBe(true);
+    expect(result.valid).toBe(true);
+  });
+
+  it('çok imzalı belgeye üçüncü imzayı ekler', async () => {
+    const base = await makeUdf({ signSgn: fixtureBytes('multi.sgn') });
+    const signed = await signUdfDocument(base, await ecdsaSigner());
+    const result = await verifyUdfSignature(signed);
+    expect(result.signers).toHaveLength(3);
+    expect(result.signers.every((signer) => signer.valid)).toBe(true);
+    expect(result.valid).toBe(true);
+  });
+
+  it('eski geçersiz imzayı da korur; yeni imza eklenir', async () => {
     const resigned = await signUdfDocument(
       await makeUdf({ signSgn: fixtureBytes('expired.sgn') }),
       await ecdsaSigner(),
     );
     const result = await verifyUdfSignature(resigned);
-    expect(result.valid).toBe(true);
+    expect(result.signers).toHaveLength(2);
+    expect(
+      result.signers.some(
+        (signer) => !signer.valid && signer.reasons.includes('certificate-time-invalid'),
+      ),
+    ).toBe(true);
+    expect(result.signers.some((signer) => signer.valid)).toBe(true);
+    expect(result.valid).toBe(false);
+  });
+
+  it('bozuk mevcut sign.sgn varsa imza eklemeyi reddeder', async () => {
+    await expect(
+      signUdfDocument(await makeUdf({ signSgn: new Uint8Array([1, 2, 3]) }), await ecdsaSigner()),
+    ).rejects.toBeInstanceOf(SignatureError);
   });
 
   it('boş içerik/sertifika SignatureError fırlatır', async () => {
     const signer = await ecdsaSigner();
-    await expect(signUdf(new Uint8Array(), signer)).rejects.toBeInstanceOf(
-      SignatureError,
-    );
+    await expect(signUdf(new Uint8Array(), signer)).rejects.toBeInstanceOf(SignatureError);
     await expect(
       signUdf(fixtureBytes('content.xml'), { ...signer, certificate: new Uint8Array() }),
     ).rejects.toBeInstanceOf(SignatureError);

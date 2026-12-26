@@ -2,6 +2,12 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.10] — 2026-12-27
+
+### Düzeltilenler
+- `signUdfDocument`: belgede mevcut `sign.sgn` varsa eski imzalar **korunur**, yeni imza ek `SignerInfo` olarak eklenir (eş-imza). Önceden eski `sign.sgn`'ın üzerine yazılıyordu. `content.xml` baytları değişmez; bozuk mevcut `sign.sgn` imza eklemeyi `SignatureError` ile reddeder (eski imza sessizce silinmez).
+- Test fixture'ları (`.gitattributes`) LF satır sonuyla sabitlendi (Windows'ta CRLF dönüşümü imza testlerini bozuyordu).
+
 ## [0.12.9] — 2026-12-26
 
 ### Düzeltilenler
@@ -366,4 +372,5 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.12.7]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.7
 [0.12.8]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.8
 [0.12.9]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.9
+[0.12.10]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.10
 [0.12.4]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.4
