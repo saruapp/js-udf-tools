@@ -131,11 +131,19 @@ describe('UDFConverter', () => {
   });
 
   it('should convert HTML with an image', async () => {
-    const html = '<p><img src="data:image/png;base64,iVBORw0KGgo=" alt="test" width="100" height="100" /></p>';
+    const html =
+      '<p><img src="data:image/png;base64,iVBORw0KGgo=" alt="test" width="100" height="100" /></p>';
     const file = await converter.convert(html, '/output/image.udf');
 
     expect(file.exists).toBe(true);
     expect(file.size).toBeGreaterThan(0);
+    const zip = await JSZip.loadAsync(await file.bytes());
+    const xml = await zip.file('content.xml')!.async('string');
+    // HTML px → UDF pt (100px = 75pt) + resim paragrafı kapanış `\n` içeriği.
+    expect(xml).toContain('width="75"');
+    expect(xml).toContain('height="75"');
+    expect(xml).toMatch(/<image[^>]*startOffset="0" length="1"/);
+    expect(xml).toMatch(/<content startOffset="1" length="1"/);
   });
 
   it('emits the UYAP int mediaSizeName for A4 (editor rejects "A4")', async () => {
@@ -213,9 +221,7 @@ describe('UDFConverter', () => {
     const cdata = xml.match(/<content><!\[CDATA\[([\s\S]*?)\]\]><\/content>/)![1];
     expect(cdata).toBe('Bir\n\nİki\n');
     const elements = xml.match(/<elements[^>]*>([\s\S]*)<\/elements>/)![1];
-    const paragraphs = [
-      ...elements.matchAll(/<paragraph[^>]*>([\s\S]*?)<\/paragraph>/g),
-    ];
+    const paragraphs = [...elements.matchAll(/<paragraph[^>]*>([\s\S]*?)<\/paragraph>/g)];
     expect(paragraphs).toHaveLength(3);
     expect(paragraphs[1][1]).toContain('startOffset="4" length="1"');
   });
@@ -246,18 +252,14 @@ describe('UDFConverter', () => {
       '/output/break-class.udf',
     );
     const classZip = await JSZip.loadAsync(await classFile.bytes());
-    expect(await classZip.file('content.xml')!.async('string')).toContain(
-      '<page-break',
-    );
+    expect(await classZip.file('content.xml')!.async('string')).toContain('<page-break');
 
     const inlineFile = await converter.convert(
       '<p>bir</p><div style="page-break-before: always"></div><p>iki</p>',
       '/output/break-inline.udf',
     );
     const inlineZip = await JSZip.loadAsync(await inlineFile.bytes());
-    expect(await inlineZip.file('content.xml')!.async('string')).toContain(
-      '<page-break',
-    );
+    expect(await inlineZip.file('content.xml')!.async('string')).toContain('<page-break');
   });
 
   it('should respect margin options', async () => {
@@ -317,10 +319,7 @@ describe('UDFConverter', () => {
   });
 
   it('parses 6-digit hex colors', async () => {
-    const file = await converter.convert(
-      '<p style="color:#2c3e50">metin</p>',
-      '/output/hex6.udf',
-    );
+    const file = await converter.convert('<p style="color:#2c3e50">metin</p>', '/output/hex6.udf');
     const zip = await JSZip.loadAsync(await file.bytes());
     const xml = await zip.file('content.xml')!.async('string');
     expect(xml).toContain('foreground="-13877680"');

@@ -33,7 +33,8 @@ describe('ContentBuilder', () => {
     const parsed = parser.parse(html);
     const result = contentBuilder.build(parsed.root, parsed.computedStyles);
 
-    expect(result.fullText).toBe('\uFFFC');
+    // Resim bloğu kapanış `\n`'iyle birlikte CDATA'da yer alır (UYAP yapısı).
+    expect(result.fullText).toBe('\uFFFC\n');
     expect(result.imageOffsets.size).toBe(1);
   });
 
@@ -84,12 +85,12 @@ describe('ContentBuilder', () => {
     });
 
     it('br sonrası kaynak HTML biçimlendirme satır sonunu çift saymaz', () => {
-      const parsed = parser.parse('<p>Hukuki dayanak<br/>\n6698 sayılı Kanun<br/>\n6325 sayılı Kanun</p>');
+      const parsed = parser.parse(
+        '<p>Hukuki dayanak<br/>\n6698 sayılı Kanun<br/>\n6325 sayılı Kanun</p>',
+      );
       const result = contentBuilder.build(parsed.root, parsed.computedStyles);
 
-      expect(result.fullText).toBe(
-        'Hukuki dayanak\n6698 sayılı Kanun\n6325 sayılı Kanun\n',
-      );
+      expect(result.fullText).toBe('Hukuki dayanak\n6698 sayılı Kanun\n6325 sayılı Kanun\n');
     });
 
     it('paragraf sonundaki br için kapanış satır sonu ayrı kalır', () => {

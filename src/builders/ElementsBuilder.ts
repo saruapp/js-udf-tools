@@ -130,7 +130,7 @@ export class ElementsBuilder {
       }
       // Resim — UDF spec requires <image> inside <paragraph>
       else if (tag === 'img') {
-        elements.push(this.createImageParagraph(block));
+        elements.push(this.createImageParagraph(block, pieces));
       }
       // Diğer bloklar (div, section, article, main)
       else if (pieces.length > 0) {
@@ -343,7 +343,7 @@ export class ElementsBuilder {
    * Resim içeren bir paragraf oluşturur.
    * UDF spec: <image> elemanı <paragraph> içinde olmalıdır.
    */
-  private createImageParagraph(el: HTMLElement): UDFParagraph {
+  private createImageParagraph(el: HTMLElement, pieces: TextPiece[] = []): UDFParagraph {
     const image = this.extractImage(el);
 
     const parentBlock = el.parentNode;
@@ -355,11 +355,18 @@ export class ElementsBuilder {
       image.length = 1;
     }
 
+    // Resim paragrafının kapanış `\n` içeriği (UYAP: image + content[N+1,1]).
+    const contents = pieces.map((piece) => ({
+      startOffset: piece.startOffset,
+      length: piece.length,
+      ...(piece.isTab ? { isTab: true as const } : {}),
+    }));
+
     return {
       type: 'paragraph',
       alignment: this.getAlignment(parentStyles['text-align']),
       image,
-      contents: [],
+      contents,
     };
   }
 
@@ -381,16 +388,22 @@ export class ElementsBuilder {
       // TODO: Dosya okuma işlemi
     }
 
-    const width = el.getAttribute('width');
-    const height = el.getAttribute('height');
+    // HTML `width`/`height` CSS px'dir; UDF nokta (pt, 72dpi) saklar.
+    const widthAttr = el.getAttribute('width');
+    const heightAttr = el.getAttribute('height');
+    const pxToPt = (value: string | null | undefined): number | undefined => {
+      const numeric = value ? Number.parseFloat(value) : Number.NaN;
+      if (!Number.isFinite(numeric) || numeric <= 0) return undefined;
+      return Math.round(((numeric * 72) / 96) * 100) / 100;
+    };
     const alt = el.getAttribute('alt') || '';
     const styles = this.computedStyles.get(el) || {};
 
     return {
       type: 'image',
       imageData,
-      width: width ? parseFloat(width) : undefined,
-      height: height ? parseFloat(height) : undefined,
+      width: pxToPt(widthAttr),
+      height: pxToPt(heightAttr),
       family: 'Times New Roman',
       size: 10,
       alignment: this.getAlignment(styles['text-align']),

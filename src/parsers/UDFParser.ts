@@ -439,18 +439,27 @@ function paragraphCss(paragraph: UDFParagraph): string {
   return css.join(';');
 }
 
+/** UDF resim ölçüleri nokta (pt, 72dpi) birimindedir; CSS px = pt × 96/72. */
+const PT_TO_PX = 96 / 72;
+
+function ptToPx(value: number): number {
+  return Math.round(value * PT_TO_PX * 100) / 100;
+}
+
 function renderImage(image: UDFImage): string {
   if (!image.imageData) return '';
   const mime = imageMime(image.imageData);
   const sizeCss: string[] = [];
   const sizeAttrs: string[] = [];
   if (image.width) {
-    sizeCss.push(`width:${image.width}px`);
-    sizeAttrs.push(`width="${image.width}"`);
+    const width = ptToPx(image.width);
+    sizeCss.push(`width:${width}px`);
+    sizeAttrs.push(`width="${width}"`);
   }
   if (image.height) {
-    sizeCss.push(`height:${image.height}px`);
-    sizeAttrs.push(`height="${image.height}"`);
+    const height = ptToPx(image.height);
+    sizeCss.push(`height:${height}px`);
+    sizeAttrs.push(`height="${height}"`);
   }
   const style = sizeCss.length > 0 ? ` style="${sizeCss.join(';')}"` : '';
   const attrs = sizeAttrs.length > 0 ? ` ${sizeAttrs.join(' ')}` : '';

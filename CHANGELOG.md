@@ -2,6 +2,12 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.12] — 2026-12-27
+
+### Düzeltilenler
+- UDF resim `width`/`height` değerleri **nokta (pt, 72dpi)** kabul edilir: `renderImage` pt→px (`×96/72`, örn. 520pt → 693.33px) yazar; `ElementsBuilder.extractImage` HTML px→pt geri çevirir (roundtrip 520/767 korunur). `pagination.imageHeight` doğrudan pt kullanır.
+- Yalnız-resim paragraflarına UYAP'ın beklediği kapanış `\n` içeriği eklenir (`ContentBuilder` CDATA `U+FFFC\n`, `ElementsBuilder.createImageParagraph` `<content startOffset=N+1 length=1/>`). Önceden bu içerik olmadığı için düzenlenip dışa aktarılan resimli UDF'yi UYAP Döküman Editörü açamıyordu.
+
 ## [0.12.11] — 2026-12-27
 
 ### Düzeltilenler
@@ -380,4 +386,5 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.12.9]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.9
 [0.12.10]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.10
 [0.12.11]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.11
+[0.12.12]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.12
 [0.12.4]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.4

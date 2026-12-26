@@ -247,8 +247,9 @@ describe('renderUdfHtml', () => {
       }),
     );
     expect(html).toContain('src="data:image/jpeg;base64,/9j/4AAQSkZJRg=="');
-    expect(html).toContain('width="520"');
-    expect(html).toContain('height="767"');
+    // UDF 520×767 pt → HTML px (×96/72)
+    expect(html).toContain('width="693.33"');
+    expect(html).toContain('height="1022.67"');
     expect(html).not.toMatch(/<p[^>]*>\s*<img/);
   });
 

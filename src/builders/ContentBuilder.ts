@@ -31,6 +31,8 @@ export class ContentBuilder {
     const blockElements: HTMLElement[] = [];
     const blockTextPieces = new Map<HTMLElement, TextPiece[]>();
     const imageOffsets = new Map<HTMLElement, number>();
+    /** Yalnız resim içeren (metin kardeşi olmayan) bloklar — kapanış `\n` alır. */
+    const standaloneImages = new Set<HTMLElement>();
 
     let currentOffset = 0;
     // Tek paylaşılan blok: alt bloktan dönünce bayat konteynere metin yazılmasını
@@ -45,10 +47,13 @@ export class ContentBuilder {
     // ardışık paragrafların metni CDATA'da yapışır (`BirinciIkinci`).
     const appendBlockNewline = (block: HTMLElement): void => {
       const pieces = blockTextPieces.get(block);
-      if (!pieces || pieces.length === 0) return;
+      if (!pieces) return;
+      // Resim bloğu (yalnız resim) paragraf kapanış `\n`'ini de taşır
+      // (UYAP örn. `<image .../><content startOffset="1" length="1"/>`).
+      if (pieces.length === 0 && !standaloneImages.has(block)) return;
       const last = pieces[pieces.length - 1];
       // `isBreak`: paragrafın son öğesi `<br>` ise kapanış `\n`'i yine eklenir.
-      if (!last.isBreak && last.text.endsWith('\n')) return;
+      if (last && !last.isBreak && last.text.endsWith('\n')) return;
       pieces.push({
         text: '\n',
         startOffset: currentOffset,
@@ -118,6 +123,23 @@ export class ContentBuilder {
             fullText.push(PLACEHOLDER);
             imageOffsets.set(element, currentOffset);
             currentOffset += 1;
+            // Metin kardeşi olmayan resim bağımsız bloktur (ör. `<p><img/></p>`
+            // veya sayfa içinde çıplak `<img>`); kapanış `\n`'i eklenir.
+            const parent = element.parentNode as HTMLElement | null;
+            let hasTextSibling = false;
+            if (parent) {
+              for (const sibling of parent.childNodes) {
+                if (sibling === element) continue;
+                if (
+                  sibling.nodeType === NodeType.TEXT_NODE &&
+                  (sibling.textContent || '').trim().length > 0
+                ) {
+                  hasTextSibling = true;
+                  break;
+                }
+              }
+            }
+            if (!hasTextSibling) standaloneImages.add(element);
           }
 
           if (isBlockElement(element)) {

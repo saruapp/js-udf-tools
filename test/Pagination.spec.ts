@@ -1,8 +1,4 @@
-import {
-  paginateDocument,
-  measureElement,
-  pageMetrics,
-} from '../src/parsers/pagination';
+import { paginateDocument, measureElement, pageMetrics } from '../src/parsers/pagination';
 import type { ParsedUdfDocument } from '../src/parsers/UDFParser';
 import type { UDFElement, UDFParagraph, UDFTable } from '../src/models/UDFElements';
 
@@ -73,10 +69,7 @@ describe('pageMetrics', () => {
   });
 
   it('üstbilgi/altbilgi yüksekliğini içerik alanından düşer', () => {
-    const metrics = pageMetrics(
-      { pageFormat: { ...A4 } },
-      { headerHeight: 40, footerHeight: 20 },
-    );
+    const metrics = pageMetrics({ pageFormat: { ...A4 } }, { headerHeight: 40, footerHeight: 20 });
 
     expect(Math.round(metrics.contentHeight)).toBe(669);
   });
@@ -132,7 +125,7 @@ describe('measureElement', () => {
     expect(Math.round(height)).toBe(48);
   });
 
-  it('paragraf içindeki görseli px → pt çevirerek ekler', () => {
+  it('paragraf içindeki görsel yüksekliğini pt olarak ekler', () => {
     const height = measureElement(
       doc([]),
       {
@@ -144,8 +137,8 @@ describe('measureElement', () => {
       454,
     );
 
-    // 1 satır (12) + görsel 100px × 0.75 = 75 → 87
-    expect(Math.round(height)).toBe(87);
+    // 1 satır (12) + görsel 100pt = 112
+    expect(Math.round(height)).toBe(112);
   });
 });
 
@@ -175,11 +168,7 @@ describe('paginateDocument', () => {
 
   it('açık page-break elemanını koşulsuz kesme noktası sayar', () => {
     const pages = paginateDocument(
-      doc([
-        ...shortParagraphs(1),
-        { type: 'page-break' },
-        ...shortParagraphs(1),
-      ]),
+      doc([...shortParagraphs(1), { type: 'page-break' }, ...shortParagraphs(1)]),
     );
 
     expect(pages).toHaveLength(2);
@@ -204,9 +193,7 @@ describe('paginateDocument', () => {
 
   it('tabloyu satır sınırından böler; satır çoğaltmaz/kaybetmez', () => {
     const pages = paginateDocument(doc([tableWithRows(60)]));
-    const tables = pages
-      .flat()
-      .filter((element): element is UDFTable => element.type === 'table');
+    const tables = pages.flat().filter((element): element is UDFTable => element.type === 'table');
 
     expect(pages.length).toBeGreaterThan(1);
     expect(tables.reduce((total, table) => total + table.rows.length, 0)).toBe(60);

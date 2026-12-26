@@ -20,7 +20,6 @@ import type { ParsedUdfDocument } from './UDFParser';
  * to Chromium/Word; explicit `<page-break>` elements are always honoured.
  */
 
-const PT_PER_PX = 0.75;
 /** Ortalama karakter genişliği / punto (serif varsayımı). */
 const CHAR_WIDTH_RATIO = 0.5;
 const DEFAULT_FONT_SIZE = 12;
@@ -277,7 +276,9 @@ function measureRow(
 
 /** Görsel yüksekliği (pt); yükseklik yoksa 0. */
 function imageHeight(image: UDFImage): number {
-  return (image.height ?? 0) * PT_PER_PX;
+  // UDF `width`/`height` nokta (pt) birimindedir; doğrudan sayfa yüksekliğine
+  // eklenir.
+  return image.height ?? 0;
 }
 
 /** Stil adından punto okur (bilinmeyen stil → undefined). */
