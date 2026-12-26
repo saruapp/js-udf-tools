@@ -2,6 +2,11 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.6] — 2026-12-26
+
+### Düzeltilenler
+- `signUdf`: `signingCertificateV2` içindeki `ESSCertIDv2.issuerSerial` (GeneralNames directoryName + serialNumber, RFC 5035) eklendi; UYAP Doğrulayıcı'nın "Özellik issuer serial alanı içermiyor" hatası giderildi.
+
 ## [0.12.5] — 2026-12-26
 
 ### Düzeltilenler
@@ -342,4 +347,5 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.12.2]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.2
 [0.12.3]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.3
 [0.12.5]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.5
+[0.12.6]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.6
 [0.12.4]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.4

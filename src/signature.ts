@@ -735,6 +735,11 @@ export async function signUdf(
   const contentDigest = await digest(subtle, hashAlgorithm, contentBytes);
   const certDigest = await digest(subtle, hashAlgorithm, signer.certificate);
   const signingTime = signer.signingTime ?? new Date();
+  const issuerNameDer = toUint8(cert.issuer.toSchema().toBER(false));
+  const serialDer = toUint8(cert.serialNumber.toBER(false));
+  // ESSCertIDv2.issuerSerial (RFC 5035): UYAP doğrulayıcısı bu alanı zorunlu
+  // sayıyor ("Özellik issuer serial alanı içermiyor").
+  const issuerSerialDer = derSequence([derSequence([derTag(0xa4, issuerNameDer)]), serialDer]);
 
   const attributes: Uint8Array[] = [
     derSequence([derOid(OID_CONTENT_TYPE), derSetSorted([derOid(OID_DATA)])]),
@@ -750,6 +755,7 @@ export async function signUdf(
                 ? [derSequence([derOid(hashSpec.digestOid)])]
                 : []),
               derOctetString(certDigest),
+              issuerSerialDer,
             ]),
           ]),
         ]),
@@ -777,8 +783,6 @@ export async function signUdf(
   }
 
   const digestAlgDer = derSequence([derOid(hashSpec.digestOid)]);
-  const issuerNameDer = toUint8(cert.issuer.toSchema().toBER(false));
-  const serialDer = toUint8(cert.serialNumber.toBER(false));
   const signerInfo = derSequence([
     derInteger(1),
     derSequence([issuerNameDer, serialDer]),
