@@ -41,9 +41,7 @@ describe('yazıcı — editördeki udf-tab span’i', () => {
     const converter = new UDFConverter(new BrowserFileSystem());
     const html =
       '<p style="tab-stops:36pt 105pt">Ad:<span class="udf-tab">	</span>Ali Veli<span class="udf-tab">	</span>2026/1015</p>';
-    const bytes = await converter.convert(html, 'belge.udf').then((file) =>
-      file.bytes(),
-    );
+    const bytes = await converter.convert(html, 'belge.udf').then((file) => file.bytes());
     const doc = await parseUdf(bytes);
     const paragraph = doc.elements.find((element) => element.type === 'paragraph');
     expect(paragraph && 'contents' in paragraph).toBe(true);
@@ -149,13 +147,20 @@ describe('expandUdfTabStops — küçültülmüş sayfa', () => {
       style: { getPropertyValue: () => '' },
       getAttribute: () => stops,
       getBoundingClientRect: () => ({
-        left: PARAGRAPH_LEFT,
+        // `margin-left` girintisi border kutusunu (ve sekmeyi) sağa kaydırır;
+        // kapsayıcının metin alanı `PARAGRAPH_LEFT`'ta sabit kalır.
+        left: PARAGRAPH_LEFT + indent * scale,
         width: offsetWidth * scale,
       }),
       querySelectorAll: () => [tab],
       ownerDocument: {
         createTreeWalker: () => ({ nextNode: () => null }),
-        defaultView: { getComputedStyle: () => ({ paddingLeft: `${indent}px` }) },
+        defaultView: {
+          getComputedStyle: () => ({
+            paddingLeft: '0px',
+            marginLeft: `${indent}px`,
+          }),
+        },
       },
     };
     expandUdfTabStops({ querySelectorAll: () => [paragraph] });
@@ -169,9 +174,11 @@ describe('expandUdfTabStops — küçültülmüş sayfa', () => {
     }
   });
 
-  it('girintili paragrafta girinti küçültmeden etkilenmez', () => {
+  it('margin-left girintili paragrafta durak metin alanından ölçülür', () => {
+    // Girinti (48px) paragrafı sağa kaydırır; durak 165pt yine metin alanının
+    // (PARAGRAPH_LEFT) solundan hesaplanır: 48 + 90 + width = 165pt.
     const width = Number.parseFloat(measure(90, 0.45, { indent: 48 }).style.width);
-    expect(90 + width).toBeCloseTo(165 * PT, 3);
+    expect(48 + 90 + width).toBeCloseTo(165 * PT, 3);
   });
 
   it('sonraki durak, küçültülmemiş yazı genişliğine göre seçilir', () => {

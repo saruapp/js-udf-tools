@@ -2,6 +2,11 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.7] — 2026-12-26
+
+### Düzeltilenler
+- `expandUdfTabStops`: `margin-left` girintili paragraflarda sekme konumu paragrafın border kutusundan ölçülüyordu; `TabSet` (Word `w:pos`) metin alanının sol kenarından ölçüldüğü için girinti kadar kayıyordu. Ölçüm artık `margin-left` eklenerek metin alanı referansına dönüştürülür (`padding-left` çıkarılmaz).
+
 ## [0.12.6] — 2026-12-26
 
 ### Düzeltilenler
@@ -348,4 +353,5 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.12.3]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.3
 [0.12.5]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.5
 [0.12.6]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.6
+[0.12.7]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.7
 [0.12.4]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.4

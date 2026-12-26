@@ -221,11 +221,15 @@ function expandUdfTabStopsImpl(root: any): void {
     const scale =
       paragraph.offsetWidth > 0 && box.width > 0 ? box.width / paragraph.offsetWidth : 1;
     const style = paragraph.ownerDocument.defaultView?.getComputedStyle(paragraph);
-    const leftIndent = parseFloat(style?.paddingLeft || '0') || 0;
+    // UDF `TabSet` (Word `w:pos`) metin alanının sol kenarından ölçülür;
+    // paragrafın kendi `margin-left` girintisi referansı kaydırmaz. `box.left`
+    // border kutusudur; margin-box soluna (metin alanı) dönmek için girinti
+    // eklenir. `padding`/`border` içeride kaldığı için çıkarılmaz.
+    const marginLeft = parseFloat(style?.marginLeft || '0') || 0;
     const tabs = paragraph.querySelectorAll('.udf-tab');
     for (let t = 0; t < tabs.length; t += 1) {
       const tab = tabs[t];
-      const start = (tab.getBoundingClientRect().left - base) / scale - leftIndent;
+      const start = (tab.getBoundingClientRect().left - base) / scale + marginLeft;
       let target = -1;
       for (let s = 0; s < stops.length; s += 1) {
         const candidate = stops[s] * PT;
