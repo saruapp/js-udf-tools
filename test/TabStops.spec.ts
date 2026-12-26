@@ -187,6 +187,18 @@ describe('expandUdfTabStops — küçültülmüş sayfa', () => {
     expect(100 + width).toBeCloseTo(165 * PT, 3);
   });
 
+  it('TabSet yokken varsayılan 36pt (720 twip) ızgarasına oturtur', () => {
+    // 30 px etiket → ilk durak 36pt (48 px); genişlik 18 px.
+    const first = Number.parseFloat(measure(30, 1, { stops: '' }).style.width);
+    expect(30 + first).toBeCloseTo(36 * PT, 3);
+    // 100 px etiket 36pt/72pt duraklarını geçmiştir → 108pt (144 px).
+    const next = Number.parseFloat(measure(100, 0.45, { stops: '' }).style.width);
+    expect(100 + next).toBeCloseTo(108 * PT, 3);
+    // Girintili paragrafta ızgara metin alanından ölçülür: 48 + 90 + width = 144 px.
+    const indented = Number.parseFloat(measure(90, 0.45, { stops: '', indent: 48 }).style.width);
+    expect(48 + 90 + indented).toBeCloseTo(108 * PT, 3);
+  });
+
   it('görünmeyen (genişliği 0) paragrafta geçersiz genişlik yazılmaz', () => {
     const width = Number.parseFloat(measure(0, 1, { offsetWidth: 0 }).style.width);
     expect(width).toBeCloseTo(165 * PT, 3);

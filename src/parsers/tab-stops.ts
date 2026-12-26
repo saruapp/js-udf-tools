@@ -1,14 +1,16 @@
 /**
  * UDF tab durakları (`TabSet`) → HTML.
  *
- * UDF sekmeleri **mutlak** duraklara (pt) oturur; sabit HTML/CSS bunu tek
- * başına ifade edemez (`tab-size` yalnız tek genişlik verir). Bu yüzden:
+ * UDF `TabSet` mutlak durakları (pt) ve Word varsayılan 36pt (720 twip) sekme
+ * ızgarası HTML/CSS ile tek başına ifade edilemez (`tab-size` yalnız tek
+ * karakter genişliği verir; tarayıcı varsayılanı 8 karakterdir). Bu yüzden:
  *
- * 1. Renderer, durakları `data-tab-stops="36,105"` olarak taşır.
- * 2. Tarayıcıda küçük bir betik her sekmenin genişliğini hedef durağa göre
- *    ölçüp ayarlar (`.udf-tab` span'i `inline-block` genişliği).
+ * 1. Renderer, `TabSet` duraklarını `data-tab-stops="36,105"` olarak taşır.
+ * 2. Tarayıcıda küçük bir betik her sekmenin genişliğini hedef durağa (veya
+ *    `TabSet` yoksa 36pt ızgarasına) göre ölçüp ayarlar (`.udf-tab` span'i
+ *    `inline-block` genişliği). Ham `\t` metinleri önce `.udf-tab`'a sarılır.
  *
- * `TabSet` olmayan paragraflara **dokunulmaz**; `\t` olağan davranışını korur.
+ * `TabSet` olmayan paragraflarda ham `\t` yoksa dokunulmaz.
  */
 
 /**
@@ -156,6 +158,12 @@ export const PT_TO_PX = 96 / 72;
  */
 function expandUdfTabStopsImpl(root: any): void {
   const PT = 96 / 72;
+  // Word/OOXML varsayılan sekme durağı 720 twip = 36pt. UYAP belgelerinde
+  // `TabSet`/`<tab/>` olmadan CDATA'da ham `\t` bulunabilir; Word bu sekmeleri
+  // metin alanı solundan 36pt'in katlarına oturtur (tarayıcının `tab-size`'ı
+  // 8 karakterdir ve UYAP hizasını bozar).
+  const DEFAULT_TAB_STOP = 36 * PT;
+  const BLOCK_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, li, td, th';
 
   /**
    * Durakları okur (pt): `data-tab-stops="70.87,212.6"` **veya**
@@ -212,8 +220,10 @@ function expandUdfTabStopsImpl(root: any): void {
   }
   function apply(paragraph: any): void {
     const stops = readStops(paragraph);
-    if (stops.length === 0) return;
     wrapRawTabs(paragraph);
+    const tabs = paragraph.querySelectorAll('.udf-tab');
+    const hasDefaultGrid = stops.length === 0;
+    if (hasDefaultGrid && tabs.length === 0) return;
     const box = paragraph.getBoundingClientRect();
     const base = box.left;
     // Editör sayfayı `transform: scale()` ile küçültebilir: ölçüm küçültülmüş,
@@ -226,16 +236,20 @@ function expandUdfTabStopsImpl(root: any): void {
     // border kutusudur; margin-box soluna (metin alanı) dönmek için girinti
     // eklenir. `padding`/`border` içeride kaldığı için çıkarılmaz.
     const marginLeft = parseFloat(style?.marginLeft || '0') || 0;
-    const tabs = paragraph.querySelectorAll('.udf-tab');
     for (let t = 0; t < tabs.length; t += 1) {
       const tab = tabs[t];
       const start = (tab.getBoundingClientRect().left - base) / scale + marginLeft;
       let target = -1;
-      for (let s = 0; s < stops.length; s += 1) {
-        const candidate = stops[s] * PT;
-        if (candidate > start + 0.5) {
-          target = candidate;
-          break;
+      if (hasDefaultGrid) {
+        // Varsayılan 36pt ızgarası: başlangıçtan büyük ilk kat.
+        target = (Math.floor((start + 0.5) / DEFAULT_TAB_STOP) + 1) * DEFAULT_TAB_STOP;
+      } else {
+        for (let s = 0; s < stops.length; s += 1) {
+          const candidate = stops[s] * PT;
+          if (candidate > start + 0.5) {
+            target = candidate;
+            break;
+          }
         }
       }
       if (target < 0) {
@@ -251,8 +265,16 @@ function expandUdfTabStopsImpl(root: any): void {
       tab.style.whiteSpace = 'pre';
     }
   }
-  const paragraphs = root.querySelectorAll('[data-tab-stops], [style*="tab-stops"]');
-  for (let i = 0; i < paragraphs.length; i += 1) apply(paragraphs[i]);
+  const paragraphs = root.querySelectorAll(
+    '[data-tab-stops], [style*="tab-stops"], ' + BLOCK_SELECTOR,
+  );
+  for (let i = 0; i < paragraphs.length; i += 1) {
+    const paragraph = paragraphs[i];
+    // Kapsayıcı blok (ör. `li`/`td`) içinde gerçek paragraf varsa yalnız en
+    // içteki işlenir; aksi hâlde sekmeler iki kez ölçülür.
+    if (paragraph.querySelector && paragraph.querySelector(BLOCK_SELECTOR)) continue;
+    apply(paragraph);
+  }
 }
 
 /** Editör/tarayıcı tarafında doğrudan çağrılabilir (ölçüp genişlik yazar). */

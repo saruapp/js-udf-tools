@@ -2,6 +2,11 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.8] — 2026-12-26
+
+### Düzeltilenler
+- `expandUdfTabStops`: `TabSet` olmayan paragraflarda (UYAP'ın CDATA'ya ham `\t` yazdığı belgeler) sekmeler tarayıcının `tab-size` varsayılanına düşüyordu; artık Word/OOXML varsayılan durağı **36pt (720 twip)** ızgarasına oturtulur. Ham `\t` metinleri önce `.udf-tab` span'ine sarılır; kapsayıcı blok (`li`/`td`) içindeki paragraflar yalnız bir kez ölçülür.
+
 ## [0.12.7] — 2026-12-26
 
 ### Düzeltilenler
@@ -354,4 +359,5 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.12.5]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.5
 [0.12.6]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.6
 [0.12.7]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.7
+[0.12.8]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.8
 [0.12.4]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.4
