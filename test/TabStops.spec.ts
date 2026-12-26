@@ -1,4 +1,5 @@
 import {
+  expandUdfTabStops,
   parseTabStops,
   parseTabStopList,
   UDF_TAB_STOP_SCRIPT,
@@ -113,5 +114,74 @@ describe('tab durağı biçim toleransı', () => {
   it('parseTabStops aynı toleransı kullanır (TabSet)', () => {
     expect(parseTabStops('36.0:0:0,105.0:0:0')).toEqual([36, 105]);
     expect(parseTabStops('70.87pt 212.6pt')).toEqual([70.87, 212.6]);
+  });
+});
+
+/**
+ * SPEC UDF_EDITOR.md §12 — editör A4 sayfayı `transform: scale()` ile küçültür.
+ * `getBoundingClientRect` küçültülmüş, `offsetWidth` ve yazılan genişlik ise
+ * küçültülmemiş pikseldir; sahte DOM bu farkı taklit eder.
+ */
+describe('expandUdfTabStops — küçültülmüş sayfa', () => {
+  const PT = 96 / 72;
+  const PARAGRAPH_LEFT = 40;
+  const PARAGRAPH_WIDTH = 600;
+
+  interface FakeTab {
+    style: Record<string, string>;
+    getBoundingClientRect(): { left: number };
+  }
+
+  /** Etiketi `labelWidth` px olan, tek sekmeli paragraf. */
+  function measure(
+    labelWidth: number,
+    scale: number,
+    { stops = '165pt', indent = 0, offsetWidth = PARAGRAPH_WIDTH } = {},
+  ): FakeTab {
+    const tab: FakeTab = {
+      style: {},
+      getBoundingClientRect: () => ({
+        left: PARAGRAPH_LEFT + (indent + labelWidth) * scale,
+      }),
+    };
+    const paragraph = {
+      offsetWidth,
+      style: { getPropertyValue: () => '' },
+      getAttribute: () => stops,
+      getBoundingClientRect: () => ({
+        left: PARAGRAPH_LEFT,
+        width: offsetWidth * scale,
+      }),
+      querySelectorAll: () => [tab],
+      ownerDocument: {
+        createTreeWalker: () => ({ nextNode: () => null }),
+        defaultView: { getComputedStyle: () => ({ paddingLeft: `${indent}px` }) },
+      },
+    };
+    expandUdfTabStops({ querySelectorAll: () => [paragraph] });
+    return tab;
+  }
+
+  it.each([1, 0.92, 0.45])('ölçek %s iken iki nokta aynı durakta', (scale) => {
+    for (const label of [30, 90, 180]) {
+      const width = Number.parseFloat(measure(label, scale).style.width);
+      expect(label + width).toBeCloseTo(165 * PT, 3);
+    }
+  });
+
+  it('girintili paragrafta girinti küçültmeden etkilenmez', () => {
+    const width = Number.parseFloat(measure(90, 0.45, { indent: 48 }).style.width);
+    expect(90 + width).toBeCloseTo(165 * PT, 3);
+  });
+
+  it('sonraki durak, küçültülmemiş yazı genişliğine göre seçilir', () => {
+    // 100 px yazı 36pt (48 px) durağını geçmiştir; %45 ölçekte 45 px görünür.
+    const width = Number.parseFloat(measure(100, 0.45, { stops: '36,165' }).style.width);
+    expect(100 + width).toBeCloseTo(165 * PT, 3);
+  });
+
+  it('görünmeyen (genişliği 0) paragrafta geçersiz genişlik yazılmaz', () => {
+    const width = Number.parseFloat(measure(0, 1, { offsetWidth: 0 }).style.width);
+    expect(width).toBeCloseTo(165 * PT, 3);
   });
 });

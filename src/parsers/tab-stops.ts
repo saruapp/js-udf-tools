@@ -214,13 +214,18 @@ function expandUdfTabStopsImpl(root: any): void {
     const stops = readStops(paragraph);
     if (stops.length === 0) return;
     wrapRawTabs(paragraph);
-    const base = paragraph.getBoundingClientRect().left;
+    const box = paragraph.getBoundingClientRect();
+    const base = box.left;
+    // Editör sayfayı `transform: scale()` ile küçültebilir: ölçüm küçültülmüş,
+    // yazılan genişlik küçültülmemiş pikseldir. Ölçüm orana bölünür.
+    const scale =
+      paragraph.offsetWidth > 0 && box.width > 0 ? box.width / paragraph.offsetWidth : 1;
     const style = paragraph.ownerDocument.defaultView?.getComputedStyle(paragraph);
     const leftIndent = parseFloat(style?.paddingLeft || '0') || 0;
     const tabs = paragraph.querySelectorAll('.udf-tab');
     for (let t = 0; t < tabs.length; t += 1) {
       const tab = tabs[t];
-      const start = tab.getBoundingClientRect().left - base - leftIndent;
+      const start = (tab.getBoundingClientRect().left - base) / scale - leftIndent;
       let target = -1;
       for (let s = 0; s < stops.length; s += 1) {
         const candidate = stops[s] * PT;

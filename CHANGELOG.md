@@ -2,6 +2,11 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.5] — 2026-12-26
+
+### Düzeltilenler
+- `expandUdfTabStops`: sayfa CSS `transform: scale()` ile küçültülmüşken sekme genişlikleri yanlış ölçülüyordu; dar pencerede iki noktalar kayıyordu. Ölçüm artık küçültme oranına bölünür, küçültme yokken sonuç değişmez.
+
 ## [0.12.4] — 2026-12-25
 
 ### Değişenler
@@ -336,4 +341,5 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.12.1]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.1
 [0.12.2]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.2
 [0.12.3]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.3
+[0.12.5]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.5
 [0.12.4]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.4
