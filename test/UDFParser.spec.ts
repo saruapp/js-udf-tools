@@ -227,6 +227,31 @@ describe('renderUdfHtml', () => {
     expect(html).toContain('src="data:image/jpeg;base64,/9j/4AAQSkZJRg=="');
   });
 
+  it('renders whole-page image paragraph as bare block img (no p wrapper)', () => {
+    const html = renderUdfHtml(
+      doc({
+        content: '\n\n',
+        elements: [
+          {
+            type: 'paragraph',
+            alignment: 0,
+            contents: [{ startOffset: 0, length: 1 }],
+            image: {
+              type: 'image',
+              imageData: '/9j/4AAQSkZJRg==',
+              width: 520,
+              height: 767,
+            },
+          },
+        ],
+      }),
+    );
+    expect(html).toContain('src="data:image/jpeg;base64,/9j/4AAQSkZJRg=="');
+    expect(html).toContain('width="520"');
+    expect(html).toContain('height="767"');
+    expect(html).not.toMatch(/<p[^>]*>\s*<img/);
+  });
+
   it('renders tables with spans and cell formatting', () => {
     const html = renderUdfHtml(
       doc({
@@ -557,9 +582,7 @@ describe('renderUdfHtml — self-contained metrikler (Rev 2026-12-13 (2))', () =
   });
 
   it('verilmiş LineSpacing/SpaceBefore/SpaceAfter değerlerini korur', () => {
-    const html = renderUdfHtml(
-      doc({ lineSpacing: 1.5, spaceBefore: 6, spaceAfter: 3 }),
-    );
+    const html = renderUdfHtml(doc({ lineSpacing: 1.5, spaceBefore: 6, spaceAfter: 3 }));
 
     expect(html).toContain('line-height:1.5');
     expect(html).toContain('margin-top:6pt');

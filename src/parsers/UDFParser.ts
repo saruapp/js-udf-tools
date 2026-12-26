@@ -443,12 +443,20 @@ function renderImage(image: UDFImage): string {
   if (!image.imageData) return '';
   const mime = imageMime(image.imageData);
   const sizeCss: string[] = [];
-  if (image.width) sizeCss.push(`width:${image.width}px`);
-  if (image.height) sizeCss.push(`height:${image.height}px`);
+  const sizeAttrs: string[] = [];
+  if (image.width) {
+    sizeCss.push(`width:${image.width}px`);
+    sizeAttrs.push(`width="${image.width}"`);
+  }
+  if (image.height) {
+    sizeCss.push(`height:${image.height}px`);
+    sizeAttrs.push(`height="${image.height}"`);
+  }
   const style = sizeCss.length > 0 ? ` style="${sizeCss.join(';')}"` : '';
+  const attrs = sizeAttrs.length > 0 ? ` ${sizeAttrs.join(' ')}` : '';
   return `<img src="data:${mime};base64,${escapeHtml(image.imageData)}" alt="${escapeHtml(
     image.description ?? '',
-  )}"${style}>`;
+  )}"${attrs}${style}>`;
 }
 
 function renderParagraphContent(
@@ -505,6 +513,10 @@ function renderParagraph(
 ): string {
   const image = paragraph.image ? renderImage(paragraph.image) : '';
   const content = renderParagraphContent(doc, styles, paragraph);
+  // Yalnız-resim paragrafı (tam sayfa tarama/tutanak): `<p>` sarmadan blok
+  // `<img>` olarak basılır; aksi hâlde editörde blok resim paragraftan kaçar
+  // ve boş `<p>` sayfaları oluşur.
+  if (image && !content && tag === 'p') return image;
   const css = paragraphCss(paragraph);
   const stops = parseTabStops(paragraph.tabStops);
   const stopsAttr = stops.length > 0 ? ` data-tab-stops="${stops.join(',')}"` : '';
@@ -581,7 +593,7 @@ function renderElements(
         out += renderTable(doc, styles, element);
         break;
       case 'image':
-        out += `<p>${renderImage(element)}</p>`;
+        out += renderImage(element);
         break;
       case 'page-break':
         out += '<div style="break-after:page"></div>';

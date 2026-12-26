@@ -2,6 +2,12 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.11] — 2026-12-27
+
+### Düzeltilenler
+- Tam sayfa resim paragrafları artık `<p>` içine sarılmaz; doğrudan blok `<img>` olarak basılır (editörde Tiptap blok resmi `<p>`'den kaçıp boş paragraflar oluşturmuyordu).
+- `renderImage`: UDF `width`/`height` değerleri `<img>` üzerinde `width`/`height` özniteliği olarak da yazılır (Tiptap resim boyutlarını korur; orijinal sayfa ölçüsüyle görünür).
+
 ## [0.12.10] — 2026-12-27
 
 ### Düzeltilenler
@@ -373,4 +379,5 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.12.8]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.8
 [0.12.9]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.9
 [0.12.10]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.10
+[0.12.11]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.11
 [0.12.4]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.4
