@@ -364,7 +364,9 @@ export class ElementsBuilder {
       type: 'table',
       columnCount,
       columnSpans: this.getColumnSpans(el, columnCount),
-      border: tableStyles['border'] || 'borderCell',
+      border: /^\s*(none|0)\b/.test(tableStyles['border'] ?? tableStyles['border-style'] ?? '')
+        ? 'borderNone'
+        : tableStyles['border'] || 'borderCell',
       alignment: this.getAlignment(tableStyles['text-align']),
       rows,
     };

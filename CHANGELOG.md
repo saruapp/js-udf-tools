@@ -2,6 +2,11 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.17] — 2026-12-27
+
+### Düzeltilenler
+- `border:none` (ya da `border-style:none`) verilen tablo UDF'ye `border="borderNone"` olarak yazılır, UDF'den okununca da çizgisiz basılır. Önceden çizgi değeri tanınmıyor, logolu antet kaydedilip açılınca siyah çerçeveli oluyordu. Çizgisi belirtilmemiş tablo eskisi gibi çizgili kalır.
+
 ## [0.12.16] — 2026-12-27
 
 ### Düzeltilenler
@@ -417,3 +422,4 @@ Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 [0.12.11]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.11
 [0.12.12]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.12
 [0.12.4]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.4
+[0.12.17]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.17

@@ -580,12 +580,18 @@ function renderParagraph(
     : `<${tag}${stopsAttr}>${inner}</${tag}>`;
 }
 
-function renderCell(doc: ParsedUdfDocument, styles: Map<string, UDFStyle>, cell: UDFCell): string {
+function renderCell(
+  doc: ParsedUdfDocument,
+  styles: Map<string, UDFStyle>,
+  cell: UDFCell,
+  borderless: boolean,
+): string {
   const attrs: string[] = [];
   if (cell.colspan && cell.colspan > 1) attrs.push(`colspan="${cell.colspan}"`);
   if (cell.rowspan && cell.rowspan > 1) attrs.push(`rowspan="${cell.rowspan}"`);
   const css: string[] = [];
   if (cell.border && cell.border !== 'borderNone') css.push('border:1px solid #000');
+  else if (borderless) css.push('border:none');
   if (cell.fillColor !== undefined) css.push(`background:${color(cell.fillColor)}`);
   if (cell.align) {
     css.push(`vertical-align:${cell.align === 'vcenter' ? 'middle' : cell.align}`);
@@ -604,13 +610,14 @@ function renderTable(
   styles: Map<string, UDFStyle>,
   table: UDFTable,
 ): string {
+  const borderless = table.border === 'borderNone';
   const rows = table.rows
     .map(
       (row: UDFRow) =>
-        `<tr>${row.cells.map((cell) => renderCell(doc, styles, cell)).join('')}</tr>`,
+        `<tr>${row.cells.map((cell) => renderCell(doc, styles, cell, borderless)).join('')}</tr>`,
     )
     .join('');
-  return `<table>${rows}</table>`;
+  return `<table${borderless ? ' style="border:none"' : ''}>${rows}</table>`;
 }
 
 function renderElements(

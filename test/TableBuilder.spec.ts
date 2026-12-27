@@ -233,3 +233,60 @@ describe('table paragraphs', () => {
     expect((html.match(/Sağ alt/g) ?? []).length).toBe(1);
   });
 });
+
+/** Çizgisiz tablo: SARU belgelerinin anteti (SPEC §9.74, AK7). */
+describe('çizgisiz tablo', () => {
+  const cells = '<tr><td style="border:none">A</td><td style="border:none">B</td></tr>';
+
+  it.each([
+    'border:none',
+    'border: none;border-collapse:collapse',
+    'border:0',
+    // Editör kaydederken `border: none` değerini böyle açar.
+    'width: 100%; border-width: medium; border-style: none; border-color: currentcolor',
+  ])(
+    '%s stilli tablo UDF içine borderNone olarak yazılır',
+    async (style) => {
+      const xml = await contentXml(
+        await convertHtmlToUdfBytes(`<table style="${style}">${cells}</table>`),
+      );
+      expect(xml).toMatch(/<table[^>]*border="borderNone"/);
+    },
+  );
+
+  it('kaydedilip yeniden açılınca da çizgisizdir; çizgili tablo çizgili kalır', async () => {
+    const html = renderUdfHtml(
+      await parseUdf(
+        await convertHtmlToUdfBytes(
+          `<table style="border:none">${cells}</table><table><tr><td>C</td></tr></table>`,
+        ),
+      ),
+    );
+    const [plain, lined] = html.match(/<table[\s\S]*?<\/table>/g)!;
+    const tags = plain.match(/<td[^>]*>/g)!;
+    expect(tags).toHaveLength(2);
+    for (const tag of tags) expect(tag).toMatch(/border:\s*none/);
+    expect(lined).not.toMatch(/border:\s*none/);
+  });
+
+  it('üst bilgideki antet tablosu da çizgisiz kalır', async () => {
+    const source = `<header><table style="border:none">${cells}</table></header><p>Gövde</p>`;
+    const first = await convertHtmlToUdfBytes(source);
+    const html = renderUdfHtml(await parseUdf(first));
+    const second = await convertHtmlToUdfBytes(html);
+    for (const bytes of [first, second]) {
+      expect(await contentXml(bytes)).toMatch(
+        /<header>[\s\S]*<table[^>]*border="borderNone"[\s\S]*<\/header>/,
+      );
+    }
+    expect(html.match(/<td[^>]*>/g)).toEqual(Array(2).fill('<td style="border:none">'));
+  });
+
+  it('ikinci kayıtta da çizgisiz kalır', async () => {
+    const once = renderUdfHtml(
+      await parseUdf(await convertHtmlToUdfBytes(`<table style="border:none">${cells}</table>`)),
+    );
+    const xml = await contentXml(await convertHtmlToUdfBytes(once));
+    expect(xml).toMatch(/<table[^>]*border="borderNone"/);
+  });
+});
