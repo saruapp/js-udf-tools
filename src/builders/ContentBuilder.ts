@@ -143,9 +143,10 @@ export class ContentBuilder {
           }
 
           if (isBlockElement(element)) {
-            // `class="blank-line"` → içeriği tek `\n` olan boş satır paragrafı
-            // (UYAP editör export'larındaki boş satır konvansiyonu).
-            if (this.isBlankLine(element)) {
+            // `class="blank-line"` veya içeriksiz `<p>` → içeriği tek `\n` olan
+            // boş satır paragrafı (UYAP editör export'larındaki boş satır
+            // konvansiyonu: `<paragraph><content length="1"/></paragraph>`).
+            if (this.isBlankLine(element) || this.isEmptyParagraph(element)) {
               blockElements.push(element);
               blockTextPieces.set(element, []);
               const blankPiece: TextPiece = {
@@ -268,6 +269,17 @@ export class ContentBuilder {
   private isBlankLine(el: HTMLElement): boolean {
     const classAttr = el.getAttribute('class') || '';
     return classAttr.split(/\s+/).includes('blank-line');
+  }
+
+  /**
+   * İçeriksiz paragraf: `<p></p>` ya da yalnız boşluk/NBSP içeren
+   * `<p>&nbsp;</p>` (UYAP'tan içe aktarılan boş satırlar böyle render edilir).
+   * Yalnız sekme içeren paragraf görünür içeriktir (`<tab/>` olur).
+   */
+  private isEmptyParagraph(el: HTMLElement): boolean {
+    if (el.tagName?.toLowerCase() !== 'p') return false;
+    if (this.hasVisibleContent(el)) return false;
+    return !(el.textContent || '').includes('\t');
   }
 
   private isInBody(el: HTMLElement): boolean {

@@ -2,6 +2,11 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.14] — 2026-12-27
+
+### Düzeltilenler
+- İçeriksiz `<p></p>` ve yalnız boşluk/NBSP içeren `<p>&nbsp;</p>` paragrafları artık **boş satır paragrafı** olarak yazılır (`\n` içerik parçası, `<paragraph><content startOffset=N length="1"/></paragraph>`; UYAP editör export konvansiyonu). Önceden editörde Enter ile eklenen boş satırlar dışa aktarımda (ve UYAP'ta) kayboluyordu; UYAP'tan içe aktarılan boş satırlar da yeniden dışa aktarımda düşüyordu. Yalnız sekme içeren paragraf (`<tab/>`) görünür içerik sayılmaya devam eder.
+
 ## [0.12.12] — 2026-12-27
 
 ### Düzeltilenler

@@ -56,13 +56,31 @@ describe('ContentBuilder', () => {
     expect(result.fullText).toContain('Icerik');
   });
 
-  it('should handle empty HTML', () => {
+  it('içeriksiz <p> için boş satır paragrafı üretir (UYAP boş satır konvansiyonu)', () => {
     const html = '<p></p>';
     const parsed = parser.parse(html);
     const result = contentBuilder.build(parsed.root, parsed.computedStyles);
 
-    expect(result.fullText).toBe('');
-    expect(result.blockElements.length).toBe(0);
+    expect(result.fullText).toBe('\n');
+    expect(result.blockElements.length).toBe(1);
+  });
+
+  it('&nbsp; / yalnız boşluk içeren <p> da boş satırdır', () => {
+    const html = '<p>&nbsp;</p><p> </p><p><span> </span></p><p>Metin</p>';
+    const parsed = parser.parse(html);
+    const result = contentBuilder.build(parsed.root, parsed.computedStyles);
+
+    expect(result.fullText).toBe('\n\n\nMetin\n');
+    expect(result.blockElements.length).toBe(4);
+  });
+
+  it('yalnız sekme içeren paragraf boş satır sayılmaz (sekme görünür içerik)', () => {
+    const html = '<p>\t</p>';
+    const parsed = parser.parse(html);
+    const result = contentBuilder.build(parsed.root, parsed.computedStyles);
+
+    expect(result.fullText).toBe('\t\n');
+    expect(result.blockElements.length).toBe(1);
   });
 
   /**
