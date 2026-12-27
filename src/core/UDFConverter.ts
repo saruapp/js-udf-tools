@@ -5,6 +5,7 @@ import { XMLBuilder } from '../builders/XMLBuilder';
 import { ZIPBuilder } from '../builders/ZIPBuilder';
 import { IFile, IFileSystem } from '../interfaces/IFileSystem';
 import { HTMLParser } from '../parsers/HTMLParser';
+import { isEmbeddableImageSource } from '../utils/image-source';
 
 /**
  * Main entry point for converting HTML to UDF format.
@@ -76,6 +77,11 @@ export class UDFConverter {
     // 1. HTML parse et
     const parser = new HTMLParser();
     const parsed = parser.parse(html);
+    // Gömülemeyen resim (`#`, uzak adres, boş veri) yazılmaz: geçersiz
+    // `imageData` UYAP Döküman Editörü'nde belgenin açılmasını engeller.
+    for (const img of parsed.root.querySelectorAll('img')) {
+      if (!isEmbeddableImageSource(img.getAttribute('src') ?? '')) img.remove();
+    }
 
     // 2. Stilleri oluştur
     const stylesBuilder = new StylesBuilder();

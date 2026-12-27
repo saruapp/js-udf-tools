@@ -1,6 +1,7 @@
 import sanitizeHtml from 'sanitize-html';
 import { wrapA4Html, type DocumentSpacingOptions } from '../utils/wrap-a4';
 import { DEFAULT_A4_MARGINS, type CmMargins } from './margins';
+import { compactImageSource } from '../utils/image-source';
 
 /**
  * Editör belgesi HTML boru hattı (tarayıcı-güvenli).
@@ -236,7 +237,8 @@ function sanitizeAttributes(
       continue;
     }
     if (tag === 'img' && key === 'src') {
-      clean.src = isAllowedImageSource(value) ? value.trim() : '#';
+      const src = compactImageSource(value);
+      clean.src = isAllowedImageSource(src) ? src : '#';
       continue;
     }
     if (tag === 'a' && key === 'href') {

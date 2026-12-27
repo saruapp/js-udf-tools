@@ -13,6 +13,7 @@ import {
 import { ContentBuildResult, TextPiece } from './ContentBuilder';
 import { StylesBuilder } from './StylesBuilder';
 import { CM_TO_PT } from '../formats/margins';
+import { imageDataOf } from '../utils/image-source';
 
 export class ElementsBuilder {
   private stylesBuilder: StylesBuilder;
@@ -376,17 +377,8 @@ export class ElementsBuilder {
    */
   private extractImage(el: HTMLElement): UDFImage {
     const src = el.getAttribute('src') || '';
-    let imageData = src;
-
-    if (src.startsWith('data:image')) {
-      const base64Match = src.match(/^data:image\/[^;]+;base64,(.+)$/);
-      if (base64Match) {
-        imageData = base64Match[1];
-      }
-    } else {
-      // Dosya yolu ise, dosyayı okuyup base64'e çevir
-      // TODO: Dosya okuma işlemi
-    }
+    // Gömülemeyen resimler `UDFConverter`'da belgeden çıkarılmıştır.
+    const imageData = imageDataOf(src) ?? '';
 
     // HTML `width`/`height` CSS px'dir; UDF nokta (pt, 72dpi) saklar.
     const widthAttr = el.getAttribute('width');

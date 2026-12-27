@@ -43,6 +43,7 @@ export { htmlToUdfBytes, udfToHtml } from './formats/html';
 export type { UDFSignature, UdfSignerSummary } from './models/UDFSignature';
 export { attachUdfSignature, removeUdfSignature } from './formats/udf-signature';
 export { sanitizeEditorHtml, editorA4Css, wrapEditorHtml } from './formats/editor-html';
+export { isEmbeddableImageSource } from './utils/image-source';
 export {
   CM_TO_PT,
   PT_TO_TWIP,

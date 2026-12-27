@@ -18,6 +18,7 @@ import {
 import { UDFProperties } from '../models/UDFProperties';
 import { UDFStyle } from '../models/UDFStyles';
 import { paginateDocument } from './pagination';
+import { compactBase64 } from '../utils/image-source';
 
 /** Parsed model — kept as an alias so callers can name the direction. */
 export type ParsedUdfDocument = UDFDocument;
@@ -109,7 +110,8 @@ function parseContent(node: XmlNode): UDFContentReference {
 function parseImage(node: XmlNode): UDFImage {
   return {
     type: 'image',
-    imageData: attr(node, 'imageData') ?? '',
+    // UYAP base64'ü satırlara böler; satır sonları resim adresini bozar.
+    imageData: compactBase64(attr(node, 'imageData') ?? ''),
     width: numberAttr(node, 'width'),
     height: numberAttr(node, 'height'),
     startOffset: numberAttr(node, 'startOffset'),

@@ -2,6 +2,16 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.15] — 2026-12-27
+
+### Düzeltilenler
+- UYAP'ın satırlara bölerek yazdığı resim verisi (`imageData` base64) okunurken boşluksuz hâle getirilir. Önceden satır sonları `data:image` adresinde kalıyor, `sanitizeEditorHtml` resmi `#`'e düşürüyor ve düzenlenip dışa aktarılan UDF'ye `imageData="#"` yazılıyordu; UYAP Döküman Editörü bu belgeyi açamıyordu.
+- `sanitizeEditorHtml`: `data:image` adresindeki boşluk ve satır sonları silinir; uzak ve resim olmayan adresler yine reddedilir.
+- UDF'ye gömülemeyen resim (`#`, uzak adres, boş ya da base64 olmayan veri) yazılmaz; belgenin kalanı korunur.
+
+### Eklenenler
+- `isEmbeddableImageSource(src)`: resim adresinin UDF'ye gömülebilir olup olmadığını söyler.
+
 ## [0.12.14] — 2026-12-27
 
 ### Düzeltilenler
