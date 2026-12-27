@@ -2,6 +2,8 @@
 import { create } from 'xmlbuilder2';
 import { UDFDocument } from '../models/UDFDocument';
 import {
+  decorationBlocks,
+  paragraphContents,
   UDFElement,
   UDFFooter,
   UDFHeader,
@@ -116,11 +118,11 @@ export class XMLBuilder {
 
     const pElem = parent.ele('paragraph', attrs);
 
-    if (p.image) {
-      this.buildImage(pElem, p.image);
-    }
-
-    for (const content of p.contents) {
+    for (const content of paragraphContents(p)) {
+      if (content.image) {
+        this.buildImage(pElem, content.image);
+        continue;
+      }
       if (content.isTab) {
         pElem.ele('tab', {
           startOffset: content.startOffset,
@@ -191,17 +193,21 @@ export class XMLBuilder {
 
   private buildHeader(parent: any, h: UDFHeader) {
     const headerElem = parent.ele('header');
-    for (const para of h.paragraphs) {
-      this.buildParagraph(headerElem, para);
-    }
+    this.buildDecorationBlocks(headerElem, h);
   }
 
   private buildFooter(parent: any, f: UDFFooter) {
     const attrs: Record<string, any> = {};
     if (f.pageNumberSpec) attrs['pageNumber-spec'] = f.pageNumberSpec;
     const footerElem = parent.ele('footer', attrs);
-    for (const para of f.paragraphs) {
-      this.buildParagraph(footerElem, para);
+    this.buildDecorationBlocks(footerElem, f);
+  }
+
+  /** Üst/alt bilgi içeriği: paragraf ve antet tablosu, sırasıyla. */
+  private buildDecorationBlocks(parent: any, decoration: UDFHeader | UDFFooter) {
+    for (const block of decorationBlocks(decoration)) {
+      if (block.type === 'table') this.buildTable(parent, block);
+      else this.buildParagraph(parent, block);
     }
   }
 

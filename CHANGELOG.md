@@ -2,6 +2,20 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.16] — 2026-12-27
+
+### Düzeltilenler
+- Üst ve alt bilgideki resim UDF'ye yazılır; önceden yalnız metin yazılıyor, resim kayboluyordu.
+- Bir paragraftaki bütün resimler, yazıyla birlikte ve belgedeki sırasıyla okunur ve yazılır. Önceden yalnız ilk resim okunuyor ve yazının önüne alınıyordu.
+- Ortalı, sağa yaslı ya da girintili yalnız-resim paragrafı `<p>` içinde basılır ve hizasını korur. Sola yaslı tam sayfa resim eskisi gibi çıplak `<img>` kalır.
+- Resimli tablo hücresinde paragraflar ayrı kalır; resim hücrenin sonuna taşınmaz. Hücredeki ortalı ya da sağa yaslı paragraf hizasını korur (önceden sola kayıyordu).
+- Üst ve alt bilgideki paragraflar tek paragrafta birleştirilmez, her biri hizasını korur.
+
+### Değişenler
+- Üst/alt bilgideki tablo (antet, `<header><table>`) okunur ve UDF'de üst/alt bilgide kalır. Önceden okurken atılıyor, HTML'den yazarken gövde tablosu yapılıyordu.
+- `renderUdfDecorations` ve `omitDecorations`: tablo ya da resim taşıyan üst/alt bilgi PDF şablonunun sabit kenar boşluğuna sığmadığı için şablona konmaz, gövdede bir kez basılır.
+- Model: resimler `UDFParagraph.contents[].image` içindedir; `UDFParagraph.image` ilk resmi göstermeyi sürdürür (kullanımdan kalkacak). `UDFHeader`/`UDFFooter`, paragraf ve tabloları sırasıyla `blocks` içinde verir.
+
 ## [0.12.15] — 2026-12-27
 
 ### Düzeltilenler

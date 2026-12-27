@@ -2,6 +2,8 @@
 import { HTMLElement } from 'node-html-parser';
 import {
   UDFCell,
+  UDFContentReference,
+  UDFDecorationBlock,
   UDFElement,
   UDFFooter,
   UDFHeader,
@@ -19,7 +21,8 @@ export class ElementsBuilder {
   private stylesBuilder: StylesBuilder;
   private computedStyles: Map<HTMLElement, Record<string, string>>;
   private allPieces: TextPiece[] = [];
-  private imageOffsets: Map<HTMLElement, number> = new Map();
+  private blockElements: HTMLElement[] = [];
+  private blockTextPieces: Map<HTMLElement, TextPiece[]> = new Map();
   private listIdCounter = 0;
   /** Tablo sütun genişlikleri için sayfa içerik genişliği (A4 eksi sol/sağ marj, pt). */
   private contentWidthPt = 21 * CM_TO_PT;
@@ -42,10 +45,11 @@ export class ElementsBuilder {
     margins: { left?: number; right?: number } = {},
   ): UDFElement[] {
     this.computedStyles = computedStyles;
-    this.imageOffsets = contentResult.imageOffsets;
     this.contentWidthPt = Math.max(1, 21 * CM_TO_PT - (margins.left ?? 0) - (margins.right ?? 0));
     const elements: UDFElement[] = [];
     const { blockElements, blockTextPieces } = contentResult;
+    this.blockElements = blockElements;
+    this.blockTextPieces = blockTextPieces;
 
     for (const pieces of contentResult.blockTextPieces.values()) {
       this.allPieces.push(...pieces);
@@ -65,11 +69,9 @@ export class ElementsBuilder {
       if (tag === 'header') return true;
       if (tag === 'footer') return true;
 
-      // Üstbilgi/altbilgi içindeki bloklar ayrı gövde elemanı olmaz; metinleri
-      // `createHeader`/`createFooter` içinde toplanır. İstisna: antet tablosu
-      // (`<header><table>…`) gövde tablosu olarak kalır — UDF header yalnız
-      // paragraf taşır, antet yerleşimi bu yolla korunur.
-      if (this.isInsideDecoration(block)) return tag === 'table';
+      // Üstbilgi/altbilgi içindeki bloklar (paragraf, resim, antet tablosu)
+      // ayrı gövde elemanı olmaz; `createHeader`/`createFooter` içinde toplanır.
+      if (this.isInsideDecoration(block)) return false;
 
       // ⭐ ÖZEL ELEMENTLER (her zaman tut)
       if (tag === 'table') return true;
@@ -110,36 +112,58 @@ export class ElementsBuilder {
       else if (tag === 'table') {
         elements.push(this.createTable(block));
       }
-      // Liste elemanları
-      else if (tag === 'li') {
-        const parent = block.parentNode as HTMLElement | null;
-        const parentTag = parent?.tagName?.toLowerCase();
-        const meta = parent ? this.getListMeta(parent) : undefined;
-
-        elements.push(
-          this.createParagraph(block, pieces, {
-            bulleted: parentTag === 'ul',
-            numbered: parentTag === 'ol',
-            listLevel: this.getListLevel(block),
-            ...(meta ?? {}),
-          }),
-        );
-      }
-      // Başlık ve paragraf
-      else if (tag === 'p' || /^h[1-6]$/.test(tag || '')) {
-        elements.push(this.createParagraph(block, pieces));
-      }
-      // Resim — UDF spec requires <image> inside <paragraph>
-      else if (tag === 'img') {
-        elements.push(this.createImageParagraph(block, pieces));
-      }
-      // Diğer bloklar (div, section, article, main)
+      // Paragraf, başlık, liste maddesi, çıplak resim ve diğer bloklar
       else if (pieces.length > 0) {
-        elements.push(this.createParagraph(block, pieces));
+        elements.push(this.createTextBlock(block, pieces));
       }
     }
 
     return elements;
+  }
+
+  /** Metin taşıyan blok → paragraf (liste maddesi ve çıplak resim dahil). */
+  private createTextBlock(block: HTMLElement, pieces: TextPiece[]): UDFParagraph {
+    const tag = block.tagName?.toLowerCase();
+    if (tag === 'img') return this.createImageParagraph(block, pieces);
+    if (tag !== 'li') return this.createParagraph(block, pieces);
+
+    const parent = block.parentNode as HTMLElement | null;
+    const parentTag = parent?.tagName?.toLowerCase();
+    return this.createParagraph(block, pieces, {
+      bulleted: parentTag === 'ul',
+      numbered: parentTag === 'ol',
+      listLevel: this.getListLevel(block),
+      ...(parent ? this.getListMeta(parent) : {}),
+    });
+  }
+
+  /**
+   * Kapsayıcının (üst/alt bilgi, hücre) kendi blokları, belgedeki sırasıyla.
+   * İç içe tablonun içeriği tabloya aittir, ayrıca eklenmez.
+   */
+  private createContainerBlocks(container: HTMLElement): UDFDecorationBlock[] {
+    const blocks: UDFDecorationBlock[] = [];
+    for (const block of this.blockElements) {
+      if (this.nearestContainer(block, container) !== container) continue;
+      const pieces = this.blockTextPieces.get(block) ?? [];
+      if (block !== container && block.tagName?.toLowerCase() === 'table') {
+        blocks.push(this.createTable(block));
+      } else if (pieces.length > 0) {
+        blocks.push(this.createTextBlock(block, pieces));
+      }
+    }
+    return blocks;
+  }
+
+  /** `el`'den yukarı ilk tablo ya da `container`; `container` dışındaysa `null`. */
+  private nearestContainer(el: HTMLElement, container: HTMLElement): HTMLElement | null {
+    if (el === container) return container;
+    let current: HTMLElement | null = el.parentNode;
+    while (current) {
+      if (current === container || current.tagName?.toLowerCase() === 'table') return current;
+      current = current.parentNode;
+    }
+    return null;
   }
 
   private isPageBreak(el: HTMLElement): boolean {
@@ -218,6 +242,7 @@ export class ElementsBuilder {
       if (p.isTab) {
         return { startOffset: p.startOffset, length: 1, isTab: true };
       }
+      if (p.image) return this.imageReference(p);
       const pieceStyles = this.computedStyles.get(p.element) || {};
       const vertical = this.getVerticalAlign(p.element ?? el);
       return {
@@ -297,14 +322,19 @@ export class ElementsBuilder {
         });
 
         const paragraphs: UDFParagraph[] = [];
-        if (cellPieces.length > 0) {
+        const ownParagraphs = this.createContainerBlocks(cellEl).filter(
+          (block): block is UDFParagraph => block.type === 'paragraph',
+        );
+        const cellAlignment = this.getAlignment(this.computedStyles.get(cellEl)?.['text-align']);
+        if (
+          cellPieces.some((piece) => piece.image) ||
+          ownParagraphs.some((paragraph) => paragraph.alignment !== cellAlignment)
+        ) {
+          // Resimli ya da kendi hizası olan paragraflar birleştirilmez; resim
+          // yerini, yazı hizasını korur.
+          paragraphs.push(...ownParagraphs);
+        } else if (cellPieces.length > 0) {
           paragraphs.push(this.createParagraph(cellEl, cellPieces));
-        }
-
-        // Hücrede metin olmasa bile resim varsa paragrafa sar
-        const imgEls = cellEl.querySelectorAll('img');
-        for (const imgEl of imgEls) {
-          paragraphs.push(this.createImageParagraph(imgEl));
         }
 
         // UYAP boş hücrede de en az bir paragraf bekler (<cell/> olmasın).
@@ -341,34 +371,30 @@ export class ElementsBuilder {
   }
 
   /**
-   * Resim içeren bir paragraf oluşturur.
-   * UDF spec: <image> elemanı <paragraph> içinde olmalıdır.
+   * Bir paragrafın içinde durmayan (çıplak) resmin paragrafı; hizasını
+   * kapsayıcısından alır. UDF spec: <image> elemanı <paragraph> içinde olmalıdır.
    */
-  private createImageParagraph(el: HTMLElement, pieces: TextPiece[] = []): UDFParagraph {
-    const image = this.extractImage(el);
-
-    const parentBlock = el.parentNode;
-    const parentStyles = this.computedStyles.get(parentBlock) || {};
-
-    const imgOffset = this.imageOffsets.get(el);
-    if (imgOffset !== undefined) {
-      image.startOffset = imgOffset;
-      image.length = 1;
-    }
-
-    // Resim paragrafının kapanış `\n` içeriği (UYAP: image + content[N+1,1]).
-    const contents = pieces.map((piece) => ({
-      startOffset: piece.startOffset,
-      length: piece.length,
-      ...(piece.isTab ? { isTab: true as const } : {}),
-    }));
-
+  private createImageParagraph(el: HTMLElement, pieces: TextPiece[]): UDFParagraph {
+    const parentStyles = this.computedStyles.get(el.parentNode) || {};
     return {
       type: 'paragraph',
       alignment: this.getAlignment(parentStyles['text-align']),
-      image,
-      contents,
+      contents: pieces.map((piece) =>
+        piece.image
+          ? this.imageReference(piece)
+          : {
+              startOffset: piece.startOffset,
+              length: piece.length,
+              ...(piece.isTab ? { isTab: true as const } : {}),
+            },
+      ),
     };
+  }
+
+  /** Resim parçası → paragraf içeriğindeki resim. */
+  private imageReference(piece: TextPiece): UDFContentReference {
+    const position = { startOffset: piece.startOffset, length: piece.length };
+    return { ...position, image: { ...this.extractImage(piece.element), ...position } };
   }
 
   /**
@@ -404,12 +430,8 @@ export class ElementsBuilder {
   }
 
   /**
-   * Üstbilgi oluşturur.
-   *
-   * Metin alt ağaçtan toplanır (`<header><p>…</p></header>`): paragraf
-   * içindeki metinler aksi hâlde gövdeye sızıyor, header ise boş kalıyordu.
-   * Antet tablosu (`<header><table>`) metni gövde tablosu olarak işlenir,
-   * bu nedenle tablo içi parçalar dışarıda bırakılır.
+   * Üstbilgi oluşturur: içindeki paragraf, resim ve antet tablosu
+   * (`<header><table>`) belgedeki sırasıyla üstbilgide kalır.
    */
   private createHeader(el: HTMLElement): UDFHeader {
     const styles = this.computedStyles.get(el) || {};
@@ -418,13 +440,11 @@ export class ElementsBuilder {
       type: 'header',
       background: this.getColorInt(styles['background-color']),
       foreground: this.getColorInt(styles['color']),
-      paragraphs: [this.createParagraph(el, this.getDecorationPieces(el))],
+      ...this.createDecorationContent(el),
     };
   }
 
-  /**
-   * Footer oluşturur (metin alt ağaçtan toplanır; `<footer><p>…</p></footer>`).
-   */
+  /** Footer oluşturur (içerik `createHeader` ile aynı yoldan toplanır). */
   private createFooter(el: HTMLElement): UDFFooter {
     const styles = this.computedStyles.get(el) || {};
     const pageNumberSpec = el.getAttribute('data-page-number-spec')?.trim();
@@ -434,23 +454,18 @@ export class ElementsBuilder {
       background: this.getColorInt(styles['background-color']),
       foreground: this.getColorInt(styles['color']),
       ...(pageNumberSpec ? { pageNumberSpec } : {}),
-      paragraphs: [this.createParagraph(el, this.getDecorationPieces(el))],
+      ...this.createDecorationContent(el),
     };
   }
 
-  /**
-   * Üstbilgi/altbilgi için metin parçaları: alt ağaçtaki tüm parçalar, ancak
-   * iç içe tablolardakiler hariç (antet tablosu ayrı gövde tablosudur).
-   */
-  private getDecorationPieces(el: HTMLElement): TextPiece[] {
-    return this.getPiecesForElement(el, this.allPieces).filter((piece) => {
-      let current: HTMLElement | null = piece.ownerElement;
-      while (current && current !== el) {
-        if (current.tagName?.toLowerCase() === 'table') return false;
-        current = current.parentNode;
-      }
-      return true;
-    });
+  /** Üst/alt bilgi içeriği; boşsa UYAP'ın beklediği tek boş paragraf. */
+  private createDecorationContent(el: HTMLElement): Pick<UDFHeader, 'paragraphs' | 'blocks'> {
+    const blocks = this.createContainerBlocks(el);
+    if (blocks.length === 0) blocks.push(this.createParagraph(el, []));
+    return {
+      paragraphs: blocks.filter((block): block is UDFParagraph => block.type === 'paragraph'),
+      blocks,
+    };
   }
 
   /** Element üstbilgi/altbilgi içinde mi? (kendisi hariç atalarına bakar) */

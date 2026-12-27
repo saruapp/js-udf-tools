@@ -95,15 +95,19 @@ describe('header/footer nested blocks', () => {
     expect(decorations).toEqual({ headerHtml: '', footerHtml: '' });
   });
 
-  it('keeps letterhead table (<header><table>) as a body table', async () => {
+  it('keeps letterhead table (<header><table>) inside the header (docs/UDF_EDITOR.md §15)', async () => {
     const bytes = await convertHtmlToUdfBytes(
       '<header><table><tr><td><p>ANTET</p></td></tr></table></header><p>Gövde metni</p>',
     );
     const doc = await parseUdf(bytes);
-    const table = doc.elements.find((item) => item.type === 'table') as
+    const header = doc.elements.find((item) => item.type === 'header') as
+      | UDFHeader
+      | undefined;
+    const table = header?.blocks?.find((item) => item.type === 'table') as
       | UDFTable
       | undefined;
     expect(table).toBeTruthy();
+    expect(doc.elements.some((item) => item.type === 'table')).toBe(false);
     const tableText = table!.rows
       .flatMap((row) => row.cells)
       .map((cell) => paragraphTexts(doc.content, cell.paragraphs ?? []))

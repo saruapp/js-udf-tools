@@ -5,8 +5,11 @@ import { UDFDocument } from '../models/UDFDocument';
 import type { UDFSignature } from '../models/UDFSignature';
 import { parseUdfSignature } from '../formats/udf-signature';
 import {
+  decorationBlocks,
+  paragraphContents,
   UDFCell,
   UDFContentReference,
+  UDFDecorationBlock,
   UDFElement,
   UDFFooter,
   UDFHeader,
@@ -124,9 +127,13 @@ function parseImage(node: XmlNode): UDFImage {
 }
 
 function parseParagraph(node: XmlNode): UDFParagraph {
-  const image = first(node, 'image');
   const contents: UDFContentReference[] = [];
   for (const child of elementChildren(node)) {
+    if (child.nodeName === 'image') {
+      const image = parseImage(child);
+      contents.push({ startOffset: image.startOffset ?? 0, length: image.length ?? 1, image });
+      continue;
+    }
     if (child.nodeName === 'content' || child.nodeName === 'tab' || child.nodeName === 'space') {
       contents.push(parseContent(child));
     }
@@ -154,7 +161,7 @@ function parseParagraph(node: XmlNode): UDFParagraph {
     tabStops: textAttr(node, 'TabSet'),
     style: textAttr(node, 'style'),
     contents,
-    image: image ? parseImage(image) : undefined,
+    image: contents.find((reference) => reference.image)?.image,
   };
 }
 
@@ -190,10 +197,23 @@ function parseTable(node: XmlNode): UDFTable {
   };
 }
 
+/** Üst/alt bilgi: paragraflar ve antet tabloları, belgedeki sıralarıyla. */
+function parseDecorationBlocks(node: XmlNode): Pick<UDFHeader, 'paragraphs' | 'blocks'> {
+  const blocks: UDFDecorationBlock[] = [];
+  for (const child of elementChildren(node)) {
+    if (child.nodeName === 'paragraph') blocks.push(parseParagraph(child));
+    else if (child.nodeName === 'table') blocks.push(parseTable(child));
+  }
+  return {
+    paragraphs: blocks.filter((block): block is UDFParagraph => block.type === 'paragraph'),
+    blocks,
+  };
+}
+
 function parseHeader(node: XmlNode): UDFHeader {
   return {
     type: 'header',
-    paragraphs: childrenNamed(node, 'paragraph').map(parseParagraph),
+    ...parseDecorationBlocks(node),
     background: numberAttr(node, 'background'),
     foreground: numberAttr(node, 'foreground'),
   };
@@ -203,7 +223,7 @@ function parseFooter(node: XmlNode): UDFFooter {
   const pageNumberSpec = textAttr(node, 'pageNumber-spec');
   return {
     type: 'footer',
-    paragraphs: childrenNamed(node, 'paragraph').map(parseParagraph),
+    ...parseDecorationBlocks(node),
     background: numberAttr(node, 'background'),
     foreground: numberAttr(node, 'foreground'),
     ...(pageNumberSpec ? { pageNumberSpec } : {}),
@@ -477,7 +497,14 @@ function renderParagraphContent(
 ): string {
   let out = '';
   let visible = false;
-  paragraph.contents.forEach((reference, index) => {
+  const contents = paragraphContents(paragraph);
+  contents.forEach((reference, index) => {
+    if (reference.image) {
+      const image = renderImage(reference.image);
+      out += image;
+      if (image) visible = true;
+      return;
+    }
     if (reference.isTab) {
       out += '<span class="udf-tab">&#9;</span>';
       visible = true;
@@ -489,7 +516,7 @@ function renderParagraphContent(
     // separator, not visible content. A mid-paragraph `\n` reference is an
     // explicit line break (`<br>` in source HTML / hard break).
     if (text === '\n') {
-      if (index === paragraph.contents.length - 1) return;
+      if (index === contents.length - 1) return;
       out += '<br>';
       visible = true;
       return;
@@ -516,22 +543,38 @@ function renderParagraphContent(
   return visible ? out : '';
 }
 
+/** Tek içeriği sola yaslı, girintisiz bir resim olan paragraf mı? */
+function isBareImageParagraph(doc: ParsedUdfDocument, paragraph: UDFParagraph): boolean {
+  if (paragraph.alignment === 1 || paragraph.alignment === 2) return false;
+  if (paragraph.leftIndent || paragraph.firstLineIndent) return false;
+  const contents = paragraphContents(paragraph);
+  if (contents.filter((reference) => reference.image?.imageData).length !== 1) return false;
+  return contents.every(
+    (reference, index) =>
+      reference.image ||
+      (!reference.isTab &&
+        index === contents.length - 1 &&
+        ['', '\n'].includes(
+          doc.content.slice(reference.startOffset, reference.startOffset + reference.length),
+        )),
+  );
+}
+
 function renderParagraph(
   doc: ParsedUdfDocument,
   styles: Map<string, UDFStyle>,
   paragraph: UDFParagraph,
   tag: 'p' | 'li' = 'p',
 ): string {
-  const image = paragraph.image ? renderImage(paragraph.image) : '';
   const content = renderParagraphContent(doc, styles, paragraph);
   // Yalnız-resim paragrafı (tam sayfa tarama/tutanak): `<p>` sarmadan blok
-  // `<img>` olarak basılır; aksi hâlde editörde blok resim paragraftan kaçar
-  // ve boş `<p>` sayfaları oluşur.
-  if (image && !content && tag === 'p') return image;
+  // `<img>` olarak basılır; satır yüksekliği sayfayı taşırmaz. Hizası ya da
+  // girintisi varsa yerini kaybetmemesi için `<p>` içinde kalır.
+  if (tag === 'p' && isBareImageParagraph(doc, paragraph)) return content;
   const css = paragraphCss(paragraph);
   const stops = parseTabStops(paragraph.tabStops);
   const stopsAttr = stops.length > 0 ? ` data-tab-stops="${stops.join(',')}"` : '';
-  const inner = `${image}${content}` || '&nbsp;';
+  const inner = content || '&nbsp;';
   return css
     ? `<${tag} style="${css}"${stopsAttr}>${inner}</${tag}>`
     : `<${tag}${stopsAttr}>${inner}</${tag}>`;
@@ -635,6 +678,9 @@ export interface RenderUdfHtmlOptions {
    * PDF üretimi bunları Chromium'un `headerTemplate`/`footerTemplate`
    * seçenekleriyle **her sayfada** basar (`renderUdfDecorations`); gövdede
    * kalırlarsa yalnız ilk/son sayfada görünürler. Varsayılan `false`.
+   *
+   * Tablo ya da resim taşıyan üst/alt bilgi (antet) istisnadır: şablonun sabit
+   * kenar boşluğuna sığmadığı için gövdede bir kez basılır, şablona konmaz.
    */
   omitDecorations?: boolean;
   /**
@@ -687,6 +733,14 @@ export interface RenderUdfHtmlOptions {
 export function renderUdfHtml(doc: ParsedUdfDocument, options: RenderUdfHtmlOptions = {}): string {
   const html = renderUdfHtmlBase(doc, options);
   return options.expandTabs ? injectTabStopScript(html) : html;
+}
+
+/** Tablo ya da resim taşıyan üst/alt bilgi (antet) mi? */
+function isTallDecoration(decoration: UDFHeader | UDFFooter): boolean {
+  return decorationBlocks(decoration).some(
+    (block) =>
+      block.type === 'table' || paragraphContents(block).some((reference) => reference.image),
+  );
 }
 
 function footerAttr(footer: UDFFooter): string {
@@ -764,15 +818,21 @@ function renderSignatureBlock(signature: UDFSignature): string {
 
 function renderUdfHtmlBase(doc: ParsedUdfDocument, options: RenderUdfHtmlOptions = {}): string {
   const styles = styleMap(doc.styles);
+  // PDF şablonları sabit kenar boşluğuna basılır; tablo ya da resimli üst/alt
+  // bilgi oraya sığmaz, bu yüzden gövdede bir kez kalır.
+  const inBody = (decoration: UDFHeader | UDFFooter): boolean =>
+    options.layout === 'paper' || options.omitDecorations !== true || isTallDecoration(decoration);
   const headers = doc.elements
-    .filter((element): element is UDFHeader => element.type === 'header')
-    .map((header) => `<header>${renderElements(doc, styles, header.paragraphs, true)}</header>`)
+    .filter((element): element is UDFHeader => element.type === 'header' && inBody(element))
+    .map(
+      (header) => `<header>${renderElements(doc, styles, decorationBlocks(header), true)}</header>`,
+    )
     .join('');
   const footers = doc.elements
-    .filter((element): element is UDFFooter => element.type === 'footer')
+    .filter((element): element is UDFFooter => element.type === 'footer' && inBody(element))
     .map(
       (footer) =>
-        `<footer${footerAttr(footer)}>${renderElements(doc, styles, footer.paragraphs, true)}</footer>`,
+        `<footer${footerAttr(footer)}>${renderElements(doc, styles, decorationBlocks(footer), true)}</footer>`,
     )
     .join('');
   const bodyElements = doc.elements.filter(
@@ -809,7 +869,7 @@ header,footer{display:block;margin:0 0 6pt}
 table{border-collapse:collapse;width:100%}
 td{border:0.5pt solid #000;padding:2pt 4pt;vertical-align:top}
 .udf-tab{white-space:pre}
-img{max-width:100%}
+img{max-width:100%;vertical-align:bottom}
 ${SIGNATURE_CSS}
 .udf-sheet-viewport{container-type:inline-size;width:100%;min-height:100vh;padding:24px 12px;background:#e9edf2;overflow:auto}
 .udf-page{width:21cm;min-height:29.7cm;margin:0 auto;padding:${paperPadding(doc.properties)};background:#fff;box-shadow:0 10px 30px rgba(15,23,42,0.18);zoom:min(1, calc(100cqw / 21cm))}
@@ -822,8 +882,6 @@ ${SIGNATURE_CSS}
 </body>
 </html>`;
   }
-
-  const inlineDecorations = options.omitDecorations !== true;
 
   // `flow` + `paginate:true`: tahmini sayfa sınırlarına açık kesme koy.
   if (options.paginate === true) {
@@ -845,13 +903,13 @@ header,footer{display:block;margin:0 0 6pt}
 table{border-collapse:collapse;width:100%}
 td{border:0.5pt solid #000;padding:2pt 4pt;vertical-align:top}
 .udf-tab{white-space:pre}
-img{max-width:100%}
+img{max-width:100%;vertical-align:bottom}
 a{color:#0b5cad;text-decoration:underline}
 ${SIGNATURE_CSS}
 </style>
 </head>
 <body>
-${inlineDecorations ? `${headers}${joined}${signatureHtml}${footers}` : `${joined}${signatureHtml}`}
+${headers}${joined}${signatureHtml}${footers}
 </body>
 </html>`;
   }
@@ -870,13 +928,13 @@ header,footer{display:block;margin:0 0 6pt}
 table{border-collapse:collapse;width:100%}
 td{border:0.5pt solid #000;padding:2pt 4pt;vertical-align:top}
 .udf-tab{white-space:pre}
-img{max-width:100%}
+img{max-width:100%;vertical-align:bottom}
 a{color:#0b5cad;text-decoration:underline}
 ${SIGNATURE_CSS}
 </style>
 </head>
 <body>
-${inlineDecorations ? `${headers}${body}${signatureHtml}${footers}` : `${body}${signatureHtml}`}
+${headers}${body}${signatureHtml}${footers}
 </body>
 </html>`;
 }
@@ -893,10 +951,13 @@ function renderDecorationTemplate(
   kind: 'header' | 'footer',
 ): string {
   const blocks = doc.elements
-    .filter((element): element is UDFHeader | UDFFooter => element.type === kind)
+    .filter(
+      (element): element is UDFHeader | UDFFooter =>
+        element.type === kind && !isTallDecoration(element),
+    )
     .map((block) => ({
       block,
-      content: renderElements(doc, styles, block.paragraphs, true),
+      content: renderElements(doc, styles, decorationBlocks(block), true),
     }))
     .filter(({ content }) => content.trim().length > 0)
     .map(({ block, content }) => {
@@ -921,7 +982,7 @@ p{margin:0;white-space:pre-wrap}
 table{border-collapse:collapse;width:100%}
 td{border:0.5pt solid #000;padding:2pt 4pt;vertical-align:top}
 .udf-tab{white-space:pre}
-img{max-width:100%}
+img{max-width:100%;vertical-align:bottom}
 a{color:#0b5cad;text-decoration:underline}
 </style>
 </head>

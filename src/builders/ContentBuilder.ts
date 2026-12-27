@@ -1,12 +1,17 @@
 import { HTMLElement, NodeType } from 'node-html-parser';
 import { isBlockElement } from '../utils/domUtils';
 
+/** İçindeki resmin satır içi sayıldığı bloklar. */
+const TEXT_BLOCK_TAG = /^(?:p|h[1-6]|li)$/;
+
 export interface TextPiece {
   text: string;
   startOffset: number;
   length: number;
   /** Sekme karakteri (UDF `<tab/>`). */
   isTab?: boolean;
+  /** Satır içi resim (`<img>`); `text` yer tutucu karakterdir. */
+  image?: HTMLElement;
   /** `<br>` kaynaklı paragraf içi satır sonu (kapanış `\n` parçasından ayrılır). */
   isBreak?: boolean;
   element: HTMLElement;
@@ -31,8 +36,6 @@ export class ContentBuilder {
     const blockElements: HTMLElement[] = [];
     const blockTextPieces = new Map<HTMLElement, TextPiece[]>();
     const imageOffsets = new Map<HTMLElement, number>();
-    /** Yalnız resim içeren (metin kardeşi olmayan) bloklar — kapanış `\n` alır. */
-    const standaloneImages = new Set<HTMLElement>();
 
     let currentOffset = 0;
     // Tek paylaşılan blok: alt bloktan dönünce bayat konteynere metin yazılmasını
@@ -48,9 +51,7 @@ export class ContentBuilder {
     const appendBlockNewline = (block: HTMLElement): void => {
       const pieces = blockTextPieces.get(block);
       if (!pieces) return;
-      // Resim bloğu (yalnız resim) paragraf kapanış `\n`'ini de taşır
-      // (UYAP örn. `<image .../><content startOffset="1" length="1"/>`).
-      if (pieces.length === 0 && !standaloneImages.has(block)) return;
+      if (pieces.length === 0) return;
       const last = pieces[pieces.length - 1];
       // `isBreak`: paragrafın son öğesi `<br>` ise kapanış `\n`'i yine eklenir.
       if (last && !last.isBreak && last.text.endsWith('\n')) return;
@@ -98,6 +99,37 @@ export class ContentBuilder {
       currentOffset += 1;
     };
 
+    /**
+     * `<img>` → `\uFFFC` yer tutucusu + resim parçası.
+     *
+     * Paragraf, başlık, madde ya da yazı içindeki resim o bloğun parçasıdır ve
+     * sırasını korur. Bunların dışındaki çıplak resim kendi paragrafıdır
+     * (UYAP örn. `<image .../><content startOffset="1" length="1"/>`).
+     */
+    const appendImage = (element: HTMLElement): void => {
+      const textBlock = this.textBlockOf(element, traversalRoot);
+      const block = textBlock ?? element;
+      if (!blockTextPieces.has(block)) {
+        blockElements.push(block);
+        blockTextPieces.set(block, []);
+      }
+      currentBlock = block;
+      blockTextPieces.get(block)!.push({
+        text: '\uFFFC',
+        startOffset: currentOffset,
+        length: 1,
+        image: element,
+        element,
+        ownerElement: element,
+        blockElement: block,
+        styleName: 'default',
+      });
+      imageOffsets.set(element, currentOffset);
+      fullText.push('\uFFFC');
+      currentOffset += 1;
+      if (!textBlock) appendBlockNewline(element);
+    };
+
     const traverseChildren = (el: HTMLElement) => {
       // Kaynak HTML'de `<br/>` sonrası satır sonu yalnız biçimlendirmedir;
       // açık break zaten eklendi (CDATA'da çift `\n` oluşmasın).
@@ -119,27 +151,8 @@ export class ContentBuilder {
           }
 
           if (tag === 'img') {
-            const PLACEHOLDER = '\uFFFC';
-            fullText.push(PLACEHOLDER);
-            imageOffsets.set(element, currentOffset);
-            currentOffset += 1;
-            // Metin kardeşi olmayan resim bağımsız bloktur (ör. `<p><img/></p>`
-            // veya sayfa içinde çıplak `<img>`); kapanış `\n`'i eklenir.
-            const parent = element.parentNode as HTMLElement | null;
-            let hasTextSibling = false;
-            if (parent) {
-              for (const sibling of parent.childNodes) {
-                if (sibling === element) continue;
-                if (
-                  sibling.nodeType === NodeType.TEXT_NODE &&
-                  (sibling.textContent || '').trim().length > 0
-                ) {
-                  hasTextSibling = true;
-                  break;
-                }
-              }
-            }
-            if (!hasTextSibling) standaloneImages.add(element);
+            appendImage(element);
+            continue;
           }
 
           if (isBlockElement(element)) {
@@ -208,7 +221,12 @@ export class ContentBuilder {
             afterBreak = false;
           }
           // Yalnız sekme içeren metin düğümü de UDF `<tab/>` üretir.
-          if (text.trim().length > 0 || text.indexOf('	') !== -1) {
+          // Resimli paragrafta resimlerin arasındaki boşluk da içeriktir.
+          if (
+            text.trim().length > 0 ||
+            text.indexOf('	') !== -1 ||
+            this.isSpaceBesideImage(text, node.parentNode, traversalRoot)
+          ) {
             if (!currentBlock) {
               currentBlock = node.parentNode;
               if (!blockTextPieces.has(currentBlock)) {
@@ -280,6 +298,31 @@ export class ContentBuilder {
     if (el.tagName?.toLowerCase() !== 'p') return false;
     if (this.hasVisibleContent(el)) return false;
     return !(el.textContent || '').includes('\t');
+  }
+
+  /** Resmin satır içinde durduğu yazı bloğu; resim çıplaksa `null`. */
+  private textBlockOf(img: HTMLElement, root: HTMLElement): HTMLElement | null {
+    const block = this.findNearestBlock(img.parentNode, root);
+    const tag = block.tagName?.toLowerCase();
+    if (!tag) return null;
+    if (TEXT_BLOCK_TAG.test(tag)) return block;
+    // Kapsayıcıda (hücre, bölüm…) resmin yanında çıplak yazı varsa.
+    const besideText = block.childNodes.some((node) => {
+      if (node.nodeType === NodeType.ELEMENT_NODE && isBlockElement(node as HTMLElement)) {
+        return false;
+      }
+      return (node.textContent || '').trim().length > 0;
+    });
+    return besideText ? block : null;
+  }
+
+  /** Resimli paragrafta satır sonu içermeyen boşluk mu? (resimlerin arası açılır) */
+  private isSpaceBesideImage(text: string, parent: HTMLElement, root: HTMLElement): boolean {
+    if (text.length === 0 || /[\r\n]/.test(text)) return false;
+    const block = this.findNearestBlock(parent, root);
+    return (
+      TEXT_BLOCK_TAG.test(block.tagName?.toLowerCase() ?? '') && block.querySelector('img') !== null
+    );
   }
 
   private isInBody(el: HTMLElement): boolean {

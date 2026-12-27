@@ -7,6 +7,7 @@ import type {
   UDFParagraph,
   UDFTable,
 } from '../models/UDFElements';
+import { decorationBlocks, paragraphContents } from '../models/UDFElements';
 import type { ParsedUdfDocument } from './UDFParser';
 
 /**
@@ -198,8 +199,8 @@ function decorationHeight(
   const width = pageMetrics(doc.properties).contentWidth;
   return elements
     .filter((element): element is UDFHeader | UDFFooter => element.type === kind)
-    .flatMap((block) => block.paragraphs)
-    .reduce((total, paragraph) => total + measureParagraph(doc, paragraph, width), 0);
+    .flatMap((block) => decorationBlocks(block))
+    .reduce((total, block) => total + measureElement(doc, block, width), 0);
 }
 
 /** Paragraf yüksekliği: satır sayısı × satır yüksekliği + aralıklar + görsel. */
@@ -208,11 +209,12 @@ function measureParagraph(
   paragraph: UDFParagraph,
   contentWidth: number,
 ): number {
-  const references = paragraph.contents ?? [];
+  const references = paragraphContents(paragraph);
   let textWidth = 0;
   let fontSize = styleSize(doc, paragraph.style) ?? 0;
 
   for (const reference of references) {
+    if (reference.image) continue;
     const size =
       reference.size ??
       styleSize(doc, reference.style) ??
@@ -243,7 +245,10 @@ function measureParagraph(
     lines * fontSize * lineSpacing +
     (paragraph.spaceBefore ?? 0) +
     (paragraph.spaceAfter ?? 0) +
-    (paragraph.image ? imageHeight(paragraph.image) : 0)
+    imageRowsHeight(
+      references.flatMap((reference) => reference.image ?? []),
+      available,
+    )
   );
 }
 
@@ -272,6 +277,24 @@ function measureRow(
     0,
   );
   return tallest + CELL_PADDING;
+}
+
+/** Yan yana resimler: satıra sığanlar en yükseği kadar, sığmayan yeni satır kadar yer kaplar. */
+function imageRowsHeight(images: UDFImage[], available: number): number {
+  let total = 0;
+  let rowWidth = 0;
+  let rowHeight = 0;
+  for (const image of images) {
+    const width = image.width ?? 0;
+    if (rowWidth > 0 && rowWidth + width > available) {
+      total += rowHeight;
+      rowWidth = 0;
+      rowHeight = 0;
+    }
+    rowWidth += width;
+    rowHeight = Math.max(rowHeight, imageHeight(image));
+  }
+  return total + rowHeight;
 }
 
 /** Görsel yüksekliği (pt); yükseklik yoksa 0. */

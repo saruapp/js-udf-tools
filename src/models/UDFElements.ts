@@ -26,7 +26,12 @@ export interface UDFParagraph {
   tabStops?: string;
   /** `<styles>` içindeki paragraf stili (dış UDF'lerde bulunur). */
   style?: string;
+  /** Metin, sekme ve resimler; belgedeki sıralarıyla. */
   contents: UDFContentReference[];
+  /**
+   * Paragraftaki ilk resim. Bütün resimler sırasıyla `contents` içindedir.
+   * @deprecated `contents[].image` kullanın.
+   */
   image?: UDFImage;
 }
 
@@ -35,6 +40,8 @@ export interface UDFContentReference {
   length: number;
   /** Metin değil sekme karakteri: `<tab/>` olarak yazılır. */
   isTab?: boolean;
+  /** Metin değil satır içi resim: `<image/>` olarak yazılır. */
+  image?: UDFImage;
   family?: string;
   size?: number;
   bold?: boolean;
@@ -96,9 +103,14 @@ export interface UDFImage {
   description?: string;
 }
 
+/** Üst/alt bilgi içeriği: paragraf ya da antet tablosu. */
+export type UDFDecorationBlock = UDFParagraph | UDFTable;
+
 export interface UDFHeader {
   type: 'header';
   paragraphs: UDFParagraph[];
+  /** Paragraf ve tablolar, belgedeki sıralarıyla (yoksa yalnız `paragraphs`). */
+  blocks?: UDFDecorationBlock[];
   background?: number;
   foreground?: number;
 }
@@ -106,6 +118,8 @@ export interface UDFHeader {
 export interface UDFFooter {
   type: 'footer';
   paragraphs: UDFParagraph[];
+  /** Paragraf ve tablolar, belgedeki sıralarıyla (yoksa yalnız `paragraphs`). */
+  blocks?: UDFDecorationBlock[];
   background?: number;
   foreground?: number;
   /**
@@ -120,3 +134,18 @@ export interface UDFPageBreak {
 }
 
 export type UDFElement = UDFParagraph | UDFTable | UDFImage | UDFHeader | UDFFooter | UDFPageBreak;
+
+/**
+ * Paragrafın sıralı içeriği. Yalnız eski `image` alanı dolu, elle kurulmuş
+ * paragrafta resim başa konur.
+ */
+export function paragraphContents(paragraph: UDFParagraph): UDFContentReference[] {
+  const { contents, image } = paragraph;
+  if (!image || contents.some((reference) => reference.image)) return contents;
+  return [{ startOffset: image.startOffset ?? 0, length: image.length ?? 1, image }, ...contents];
+}
+
+/** Üst/alt bilginin sıralı içeriği. */
+export function decorationBlocks(decoration: UDFHeader | UDFFooter): UDFDecorationBlock[] {
+  return decoration.blocks ?? decoration.paragraphs;
+}
