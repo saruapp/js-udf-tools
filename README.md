@@ -641,7 +641,7 @@ const converter = new UDFConverter(new MemoryFS());
 
 Henüz desteklenmeyen UDF özellikleri:
 
-- `<space>`, `<field>` elementleri
+- UYAP form alanı (`<field>`) düz yazı olarak okunur; alan adı ve grup bilgisi korunmaz
 - Footer `pageNumber-spec`'in **görsel render'ı** (çizgi/sayfa numarası çizimi
   UYAP editörüne/spec yorumuna aittir; kütüphane yalnızca alanı korur)
 - Sayfa kenarlıkları, sayfa sütunları, arka plan resimleri (`<bgImage>`)

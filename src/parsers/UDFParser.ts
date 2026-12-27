@@ -126,6 +126,11 @@ function parseImage(node: XmlNode): UDFImage {
   };
 }
 
+/** Öğe, belge metninin bir aralığını mı gösteriyor? */
+function hasTextRange(node: XmlNode): boolean {
+  return numberAttr(node, 'startOffset') !== undefined && numberAttr(node, 'length') !== undefined;
+}
+
 function parseParagraph(node: XmlNode): UDFParagraph {
   const contents: UDFContentReference[] = [];
   for (const child of elementChildren(node)) {
@@ -134,9 +139,9 @@ function parseParagraph(node: XmlNode): UDFParagraph {
       contents.push({ startOffset: image.startOffset ?? 0, length: image.length ?? 1, image });
       continue;
     }
-    if (child.nodeName === 'content' || child.nodeName === 'tab' || child.nodeName === 'space') {
-      contents.push(parseContent(child));
-    }
+    // `content`, `tab`, `space` ve UYAP'ın form alanı `field` aynı biçimde belge
+    // yazısını gösterir. Tanınmayan bir öğe de yazı gösteriyorsa atılmaz.
+    if (hasTextRange(child)) contents.push(parseContent(child));
   }
   return {
     type: 'paragraph',

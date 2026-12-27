@@ -2,8 +2,10 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import JSZip from 'jszip';
+import { convertHtmlToUdfBytes } from '../src/adapters/browser';
 import { UDFConverter } from '../src/core/UDFConverter';
 import { NodeFileSystem } from '../src/adapters/node/NodeFileSystem';
+import type { UDFParagraph } from '../src/models/UDFElements';
 import { parseUdf, renderUdfHtml, type ParsedUdfDocument } from '../src/parsers/UDFParser';
 
 /**
@@ -595,5 +597,122 @@ describe('renderUdfHtml — self-contained metrikler (Rev 2026-12-13 (2))', () =
 
     expect(html).toContain('line-height:1');
     expect(html).toContain('margin-top:0pt');
+  });
+});
+
+/**
+ * UYAP, kendi doldurduğu bilgileri `<content>` yerine `<field>` ile gösterir
+ * (docs/UDF_EDITOR.md §20). Alanın yazısı düz yazı gibi okunmalıdır.
+ */
+describe('UYAP form alanları (<field>)', () => {
+  const FIELD =
+    'fieldType="1" isList="true" isErasable="true" fieldName="ornekAlan" fieldGroupName="ORNEKGRUP"';
+
+  async function udfWith(text: string, elements: string): Promise<Uint8Array> {
+    const zip = new JSZip();
+    zip.file(
+      'content.xml',
+      `<?xml version="1.0" encoding="UTF-8" ?>
+<template format_id="1.8"><content><![CDATA[${text}]]></content>
+<properties><pageFormat mediaSizeName="1" leftMargin="42.5" rightMargin="42.5" topMargin="42.5" bottomMargin="42.5" paperOrientation="1" /></properties>
+<elements resolver="hvl-default">${elements}</elements>
+<styles><style name="hvl-default" family="Times New Roman" size="12" /></styles></template>`,
+    );
+    return zip.generateAsync({ type: 'uint8array' });
+  }
+
+  function visibleText(html: string): string {
+    return html
+      .replace(/^[\s\S]*<body[^>]*>/, '')
+      .replace(/<(script|style)[\s\S]*?<\/\1>/g, '')
+      .replace(/<[^>]*>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .trim();
+  }
+
+  it('alanın yazısını belgedeki sırasıyla okur', async () => {
+    const doc = await parseUdf(
+      await udfWith(
+        'Adı: Ayşe Örnek\n',
+        `<paragraph><content startOffset="0" length="5" /><field ${FIELD} startOffset="5" length="4" /><space startOffset="9" length="1" /><field ${FIELD} startOffset="10" length="5" /><content startOffset="15" length="1" /></paragraph>`,
+      ),
+    );
+
+    expect(visibleText(renderUdfHtml(doc))).toBe('Adı: Ayşe Örnek');
+  });
+
+  it('alanın kalın, italik, punto ve yazı tipini korur', async () => {
+    const doc = await parseUdf(
+      await udfWith(
+        'Ayşe\n',
+        `<paragraph><field ${FIELD} bold="true" italic="true" size="16" family="Arial" startOffset="0" length="4" /><content startOffset="4" length="1" /></paragraph>`,
+      ),
+    );
+
+    const paragraph = doc.elements[0] as UDFParagraph;
+    expect(paragraph.contents[0]).toMatchObject({
+      startOffset: 0,
+      length: 4,
+      bold: true,
+      italic: true,
+      size: 16,
+      family: 'Arial',
+    });
+  });
+
+  it('boş alan yazıya bir şey eklemez', async () => {
+    const doc = await parseUdf(
+      await udfWith(
+        'Vekili:\n',
+        `<paragraph><content startOffset="0" length="7" /><field ${FIELD} startOffset="7" length="0" /><content startOffset="7" length="1" /></paragraph>`,
+      ),
+    );
+
+    expect(visibleText(renderUdfHtml(doc))).toBe('Vekili:');
+  });
+
+  it('tanınmayan öğenin gösterdiği yazı atılmaz, yazı göstermeyen öğe yok sayılır', async () => {
+    const doc = await parseUdf(
+      await udfWith(
+        'Tutar 100 TL\n',
+        '<paragraph><content startOffset="0" length="6" /><bilinmeyen startOffset="6" length="6" /><isaret ad="x" /><content startOffset="12" length="1" /></paragraph>',
+      ),
+    );
+
+    expect(visibleText(renderUdfHtml(doc))).toBe('Tutar 100 TL');
+    expect((doc.elements[0] as UDFParagraph).contents).toHaveLength(3);
+  });
+
+  it('hücre, üst bilgi ve alt bilgideki alan yazısını okur', async () => {
+    const field = (start: number, length: number) =>
+      `<paragraph><field ${FIELD} startOffset="${start}" length="${length}" /><content startOffset="${start + length}" length="1" /></paragraph>`;
+    const doc = await parseUdf(
+      await udfWith(
+        'UstAlan\nHucreAlan\nAltAlan\n',
+        `<header>${field(0, 7)}</header><table tableName="Sabit" columnCount="1" columnSpans="100" border="borderCell"><row rowName="row1" rowType="dataRow"><cell>${field(8, 9)}</cell></row></table><footer>${field(18, 7)}</footer>`,
+      ),
+    );
+
+    const html = renderUdfHtml(doc);
+    expect(html).toMatch(/<header[^>]*>[\s\S]*UstAlan[\s\S]*<\/header>/);
+    expect(html).toMatch(/<td[^>]*>[\s\S]*HucreAlan[\s\S]*<\/td>/);
+    expect(html).toMatch(/<footer[^>]*>[\s\S]*AltAlan[\s\S]*<\/footer>/);
+  });
+
+  it('okunup yeniden yazılan belgede alanın yazısı kalır', async () => {
+    const doc = await parseUdf(
+      await udfWith(
+        'Adı: Ayşe\n',
+        `<paragraph><content startOffset="0" length="5" /><field ${FIELD} bold="true" startOffset="5" length="4" /><content startOffset="9" length="1" /></paragraph>`,
+      ),
+    );
+
+    const again = await parseUdf(await convertHtmlToUdfBytes(renderUdfHtml(doc)));
+
+    expect(again.content).toContain('Adı: Ayşe');
+    const name = (again.elements[0] as UDFParagraph).contents.find(
+      (item) => again.content.slice(item.startOffset, item.startOffset + item.length) === 'Ayşe',
+    );
+    expect(name?.bold).toBe(true);
   });
 });

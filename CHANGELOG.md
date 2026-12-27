@@ -2,6 +2,12 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.18] — 2026-12-27
+
+### Düzeltilenler
+- UYAP form alanı (`<field>`) ve `<space>` paragraf içeriği düz yazı olarak okunur: `startOffset`/`length` taşıyan her öğe metin aralığı kabul edilir (alan adı/grup bilgisi korunmaz, belge yazısı kaybolmaz). Hücre, üst bilgi ve alt bilgideki alanlar dahil. README desteklenen özellik listesi güncellendi.
+- `CLAUDE.md` eklendi (AGENTS.md referansı; Claude/asistan commit ve `Co-Authored-By` yasağı).
+
 ## [0.12.17] — 2026-12-27
 
 ### Düzeltilenler
