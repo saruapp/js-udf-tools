@@ -49,6 +49,23 @@ export function isBlockElement(el: HTMLElement): boolean {
 }
 
 /**
+ * Öğe sayfa kesmesi mi? (`page-break-before: always` ya da `data-page-break`)
+ *
+ * Hesaplanmış stil üst öğeden kopyalandığı için kesme yalnız bildirildiği öğede
+ * sayılır; içindeki her blok ayrı kesme olmaz.
+ */
+export function isPageBreakElement(
+  el: HTMLElement,
+  computedStyles: Map<HTMLElement, Record<string, string>>,
+): boolean {
+  if (el.getAttribute('data-page-break') === 'true') return true;
+  if (computedStyles.get(el)?.['page-break-before'] !== 'always') return false;
+  if (/page-break-before\s*:\s*always/i.test(el.getAttribute('style') ?? '')) return true;
+  const parent = el.parentNode as HTMLElement | null;
+  return !parent || computedStyles.get(parent)?.['page-break-before'] !== 'always';
+}
+
+/**
  * Bir elementin inline olup olmadığını kontrol eder (basitçe blok değilse inline).
  */
 export function isInlineElement(el: HTMLElement): boolean {

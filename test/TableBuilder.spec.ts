@@ -86,23 +86,21 @@ describe('table output (UYAP format)', () => {
     expect(xml).not.toContain('rowspan="1"');
   });
 
-  it('computes equal columnSpans as whole points from the page content width', async () => {
-    // A4 = 21cm = 595.2756pt; varsayılan sol/sağ 42.525pt → 510.2256pt / 2 = 255.1 → 255
-    const bytes = await convertHtmlToUdfBytes(
-      '<table><tr><td>A</td><td>B</td></tr></table>',
-    );
-    expect(await contentXml(bytes)).toContain('columnSpans="255,255"');
+  // UYAP ağırlıkları tablonun enine böler: önemli olan toplam değil orandır (§24).
+  it('writes equal columnSpans as whole numbers close to the page content width', async () => {
+    // A4 = 21cm = 595.2756pt; varsayılan sol/sağ 42.525pt → 511pt (yukarı yuvarlanır) / 2
+    const bytes = await convertHtmlToUdfBytes('<table><tr><td>A</td><td>B</td></tr></table>');
+    expect(await contentXml(bytes)).toContain('columnSpans="256,256"');
   });
 
   it('accounts for custom left/right margins in columnSpans', async () => {
-    // 595.2756 - 100 - 100 = 395.2756pt / 3 = 131.7585 → 132,132,131 (toplam 395)
+    // 595.2756 - 100 - 100 = 395.2756 → 396pt / 3
     const bytes = await convertHtmlToUdfBytes(
       '<table><tr><td>A</td><td>B</td><td>C</td></tr></table>',
       { margins: { top: 50, bottom: 50, left: 100, right: 100 } },
     );
     const spans = columnSpansFrom(await contentXml(bytes));
-    expect(spans).toEqual([132, 132, 131]);
-    expect(spans.reduce((sum, value) => sum + value, 0)).toBe(395);
+    expect(spans).toEqual([132, 132, 132]);
   });
 
   it('keeps 3-column columnSpans total within the content width (453pt)', async () => {
@@ -120,14 +118,12 @@ describe('table output (UYAP format)', () => {
   });
 
   it('uses colgroup/col widths as ratios when present', async () => {
-    // 510.2256pt × %25 = 127.5564 → 128; × %75 = 382.6692 → 383 (toplam 510)
     const bytes = await convertHtmlToUdfBytes(
       '<table><colgroup><col style="width:25%"><col style="width:75%"></colgroup>' +
         '<tr><td>A</td><td>B</td></tr></table>',
     );
     const spans = columnSpansFrom(await contentXml(bytes));
-    expect(spans).toEqual([128, 382]);
-    expect(spans.reduce((sum, value) => sum + value, 0)).toBe(510);
+    expect(spans).toEqual([128, 384]);
   });
 
   it('gives remaining width to columns without a declared width', async () => {
@@ -136,7 +132,7 @@ describe('table output (UYAP format)', () => {
         '<tr><td>A</td><td>B</td></tr></table>',
     );
     const spans = columnSpansFrom(await contentXml(bytes));
-    expect(spans).toEqual([128, 382]);
+    expect(spans).toEqual([128, 384]);
   });
 
   it('ignores col min-width and inherited table width when computing columnSpans', async () => {
@@ -161,11 +157,7 @@ describe('table output (UYAP format)', () => {
       { margins: MARGINS_25CM },
     );
     const spans = columnSpansFrom(await contentXml(bytes));
-    const total = spans.reduce((sum, value) => sum + value, 0);
-
-    expect(spans).toEqual([227, 226]);
-    expect(total).toBe(453);
-    expect(total).toBeLessThanOrEqual(CONTENT_WIDTH_PT);
+    expect(spans).toEqual([227, 227]);
   });
 
   it('round-trips cell borders via the viewer stylesheet (td border)', async () => {
@@ -175,7 +167,7 @@ describe('table output (UYAP format)', () => {
     );
     const html = await udfToHtml(bytes);
 
-    expect(html).toContain('td{border:0.5pt solid #000');
+    expect(html).toContain('td, th { outline: 1px solid #000');
     expect((html.match(/<td/g) ?? []).length).toBe(6);
   });
 });
@@ -203,9 +195,7 @@ describe('table paragraphs', () => {
   it('does not emit cell paragraphs again as top-level blocks', async () => {
     const bytes = await convertHtmlToUdfBytes(HTML);
     const doc = await parseUdf(bytes);
-    const topLevelParagraphs = doc.elements.filter(
-      (element) => element.type === 'paragraph',
-    );
+    const topLevelParagraphs = doc.elements.filter((element) => element.type === 'paragraph');
     const tables = doc.elements.filter((element) => element.type === 'table');
 
     expect(topLevelParagraphs).toHaveLength(2);
@@ -244,15 +234,12 @@ describe('çizgisiz tablo', () => {
     'border:0',
     // Editör kaydederken `border: none` değerini böyle açar.
     'width: 100%; border-width: medium; border-style: none; border-color: currentcolor',
-  ])(
-    '%s stilli tablo UDF içine borderNone olarak yazılır',
-    async (style) => {
-      const xml = await contentXml(
-        await convertHtmlToUdfBytes(`<table style="${style}">${cells}</table>`),
-      );
-      expect(xml).toMatch(/<table[^>]*border="borderNone"/);
-    },
-  );
+  ])('%s stilli tablo UDF içine borderNone olarak yazılır', async (style) => {
+    const xml = await contentXml(
+      await convertHtmlToUdfBytes(`<table style="${style}">${cells}</table>`),
+    );
+    expect(xml).toMatch(/<table[^>]*border="borderNone"/);
+  });
 
   it('kaydedilip yeniden açılınca da çizgisizdir; çizgili tablo çizgili kalır', async () => {
     const html = renderUdfHtml(
@@ -279,7 +266,7 @@ describe('çizgisiz tablo', () => {
         /<header>[\s\S]*<table[^>]*border="borderNone"[\s\S]*<\/header>/,
       );
     }
-    expect(html.match(/<td[^>]*>/g)).toEqual(Array(2).fill('<td style="border:none">'));
+    expect(html.match(/<td[^>]*>/g)).toEqual(Array(2).fill('<td style="border:none;padding:0">'));
   });
 
   it('ikinci kayıtta da çizgisiz kalır', async () => {
@@ -288,5 +275,48 @@ describe('çizgisiz tablo', () => {
     );
     const xml = await contentXml(await convertHtmlToUdfBytes(once));
     expect(xml).toMatch(/<table[^>]*border="borderNone"/);
+  });
+});
+
+// docs/UDF_EDITOR.md §21, AK5: hücrede alt alta satırlar ayrı paragraf kalır.
+describe('çok satırlı hücre', () => {
+  async function cellTexts(html: string): Promise<string[][]> {
+    const xml = await contentXml(await convertHtmlToUdfBytes(html));
+    const content = xml.match(/<content><!\[CDATA\[([\s\S]*?)\]\]><\/content>/)![1];
+    return xml.match(/<cell[^>]*>[\s\S]*?<\/cell>/g)!.map((cell) =>
+      cell.match(/<paragraph[^>]*?(?:\/>|>[\s\S]*?<\/paragraph>)/g)!.map((paragraph) =>
+        [...paragraph.matchAll(/startOffset="(\d+)" length="(\d+)"/g)]
+          .map((item) => content.slice(Number(item[1]), Number(item[1]) + Number(item[2])))
+          .join('')
+          .trim(),
+      ),
+    );
+  }
+
+  it('her satır ayrı paragraf olur, aradaki boş satır kalır', async () => {
+    expect(
+      await cellTexts(
+        '<table><tr><td><p>Ayşe Örnek</p><p></p><p>Başvurucu</p></td><td><p>Tek</p></td></tr></table>',
+      ),
+    ).toEqual([['Ayşe Örnek', '', 'Başvurucu'], ['Tek']]);
+  });
+
+  it('paragrafsız hücre bugünkü gibi tek paragraftır', async () => {
+    expect(await cellTexts('<table><tr><td>A <b>B</b></td><td></td></tr></table>')).toEqual([
+      ['A B'],
+      [''],
+    ]);
+  });
+
+  it('kaydedilip yeniden açılınca satır sayısı değişmez', async () => {
+    const once = renderUdfHtml(
+      await parseUdf(
+        await convertHtmlToUdfBytes(
+          '<table><tr><td><p style="text-align:center">Bir</p><p style="text-align:center">İki</p></td></tr></table>',
+        ),
+      ),
+    );
+    expect(await cellTexts(once)).toEqual([['Bir', 'İki']]);
+    expect(once.match(/text-align:\s*center/g)).toHaveLength(2);
   });
 });

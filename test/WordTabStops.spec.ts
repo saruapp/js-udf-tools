@@ -22,9 +22,9 @@ describe('parseTabStopsFull', () => {
   });
 
   it('hizalama ve dolgu kodlarını eşler', () => {
-    expect(parseTabStopsFull('10:1:0')[0]?.align).toBe('center');
-    expect(parseTabStopsFull('10:2:0')[0]?.align).toBe('right');
-    expect(parseTabStopsFull('10:3:0')[0]?.align).toBe('decimal');
+    expect(parseTabStopsFull('10:1:0')[0]?.align).toBe('right');
+    expect(parseTabStopsFull('10:2:0')[0]?.align).toBe('center');
+    expect(parseTabStopsFull('10:4:0')[0]?.align).toBe('decimal');
     expect(parseTabStopsFull('10:0:2')[0]?.leader).toBe('hyphen');
     expect(parseTabStopsFull('10:0:3')[0]?.leader).toBe('underscore');
   });
@@ -65,7 +65,7 @@ describe('tabSetToWordTabStops', () => {
   it('birden çok durağı korur ve dolguyu taşır', () => {
     expect(tabSetToWordTabStops('36:0:0,105:2:1')).toEqual([
       { pos: 720, val: 'left' },
-      { pos: 2100, val: 'right', leader: 'dot' },
+      { pos: 2100, val: 'center', leader: 'dot' },
     ]);
   });
 

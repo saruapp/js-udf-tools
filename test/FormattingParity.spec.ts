@@ -122,7 +122,7 @@ describe('UDF biçim paritesi', () => {
       '<ul style="list-style-type: square"><li>a</li><li>b</li></ul>',
     );
     expect(xml).toMatch(/Bulleted="true"/);
-    expect(xml).toMatch(/BulletType="BULLET_TYPE_SQUARE"/);
+    expect(xml).toMatch(/BulletType="BULLET_TYPE_RECTANGLE"/);
     expect(xml).toMatch(/ListId="\d+"/);
   });
 
@@ -213,13 +213,14 @@ describe('UDF biçim paritesi', () => {
     expect(first.bold).toBeFalsy();
   });
 
-  it('br satır sonunu UDF’ten HTML’e <br> olarak geri taşır', async () => {
+  // UYAP paragraf içindeki satır sonunu göstermez, kelimeleri bitiştirir.
+  it('br ile ayrılan satırları ayrı paragraf yazar', async () => {
     const { xml, bytes } = await convert('<p>Satır 1<br/>Satır 2</p>');
     expect(xml).toContain('Satır 1\nSatır 2\n');
+    expect(xml.match(/<paragraph /g)).toHaveLength(2);
 
-    const doc = await parseUdf(bytes);
-    const html = renderUdfHtml(doc);
-    expect(html).toMatch(/Satır 1[\s\S]*?<br[\s\S]*?Satır 2/);
+    const html = renderUdfHtml(await parseUdf(bytes));
+    expect(html).toMatch(/Satır 1[\s\S]*?<\/p>[\s\S]*?Satır 2/);
   });
 
   it('strong HTML çıktısında kalın (<span> font-weight:bold) olur', async () => {

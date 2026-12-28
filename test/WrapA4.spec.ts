@@ -25,8 +25,8 @@ describe('a4BaseCss', () => {
   it('paragraf, tablo ve görsel taban kuralları vardır', () => {
     const css = a4BaseCss();
     expect(css).toContain('p { margin: 0 0 6pt; line-height: 1.5; }');
-    expect(css).toContain('table { border-collapse: collapse; width: 100%; }');
-    expect(css).toContain('td, th { border: 1px solid #000; padding: 4pt;');
+    expect(css).toContain('table { border-collapse: collapse; table-layout: fixed; width: 100%;');
+    expect(css).toContain('td, th { outline: 1px solid #000; outline-offset: -0.5px; border: 0; padding: 0 1pt 0 3pt;');
     expect(css).toContain('img { max-width: 100%; }');
   });
 
@@ -102,7 +102,7 @@ describe('aralık seçenekleri — htmlToUdfBytes', () => {
     const xml = await xmlOf(wrapA4Html('<p>Varsayılan</p>'));
     // 1.5 çarpanı UDF'te ek aralık 0.5 olarak yazılır (önceki davranış).
     expect(xml).toContain('LineSpacing="0.5"');
-    expect(xml).toContain('SpaceAfter="6"');
+    expect(xml).toContain('SpaceBelow="6"');
   });
 
   it('lineHeight: 1 → LineSpacing niteliği hiç yazılmaz', async () => {
@@ -116,10 +116,10 @@ describe('aralık seçenekleri — htmlToUdfBytes', () => {
     expect(xml).toContain('LineSpacing="0.15"');
   });
 
-  it('paragraphSpacingPt: 0 → SpaceAfter yazılmaz', async () => {
+  it('paragraphSpacingPt: 0 → SpaceBelow yazılmaz', async () => {
     const xml = await xmlOf(
       wrapA4Html('<p>Sıfır boşluk</p>', { lineHeight: 1, paragraphSpacingPt: 0 }),
     );
-    expect(xml).not.toContain('SpaceAfter=');
+    expect(xml).not.toMatch(/Space(After|Below)=/);
   });
 });

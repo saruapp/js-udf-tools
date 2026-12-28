@@ -1,4 +1,13 @@
-import { DEFAULT_A4_MARGINS, type CmMargins } from '../formats/margins';
+import { HEADING_CSS } from './headings';
+import { TABLE_CSS } from './table-grid';
+import {
+  A4_HEIGHT_PT,
+  A4_WIDTH_PT,
+  DEFAULT_A4_MARGINS,
+  cmToPt,
+  uyapSideMargins,
+  type CmMargins,
+} from '../formats/margins';
 
 /**
  * A4 + Times tabanlı HTML sarma.
@@ -17,6 +26,8 @@ export interface DocumentSpacingOptions {
   lineHeight?: number;
   /** Paragraf alt boşluğu (pt, varsayılan 6). */
   paragraphSpacingPt?: number;
+  /** Yatay A4 (varsayılan dikey). */
+  landscape?: boolean;
 }
 
 /**
@@ -27,7 +38,7 @@ export interface DocumentSpacingOptions {
  * Kütüphane **varsayılanları** değişmez (`lineHeight: 1.5`,
  * `paragraphSpacingPt: 6`) — bunlar geriye uyumludur.
  */
-export const DOCUMENT_SPACING: Readonly<Required<DocumentSpacingOptions>> = {
+export const DOCUMENT_SPACING: Readonly<Required<Omit<DocumentSpacingOptions, 'landscape'>>> = {
   lineHeight: 1,
   paragraphSpacingPt: 6,
 };
@@ -42,12 +53,19 @@ export function a4BaseCss(
 ): string {
   const lineHeight = options.lineHeight ?? DEFAULT_LINE_HEIGHT;
   const paragraphSpacingPt = options.paragraphSpacingPt ?? DEFAULT_PARAGRAPH_SPACING_PT;
+  const side = uyapSideMargins(
+    cmToPt(margins.left),
+    cmToPt(margins.right),
+    options.landscape ? A4_HEIGHT_PT : A4_WIDTH_PT,
+  );
   return [
-    `@page { size: A4; margin: ${margins.top}cm ${margins.right}cm ${margins.bottom}cm ${margins.left}cm; }`,
+    `@page { size: A4${options.landscape ? ' landscape' : ''}; margin: ${margins.top}cm ${margins.right}cm ${margins.bottom}cm ${margins.left}cm; }`,
+    // Yazı alanı UYAP'ınkiyle aynı enden başlar ve biter.
+    `@page { margin-left: ${side.left}pt; margin-right: ${side.right}pt; }`,
     'body { font-family: "Times New Roman", "Liberation Serif", Tinos, serif; font-size: 12pt; color: #000; margin: 0; padding: 0; }',
     `p { margin: 0 0 ${paragraphSpacingPt}pt; line-height: ${lineHeight}; }`,
-    'table { border-collapse: collapse; width: 100%; }',
-    'td, th { border: 1px solid #000; padding: 4pt; overflow-wrap: anywhere; word-break: normal; }',
+    HEADING_CSS,
+    TABLE_CSS,
     'img { max-width: 100%; }',
     'img { vertical-align: bottom; }',
     'a { color: #0b5cad; text-decoration: underline; }',

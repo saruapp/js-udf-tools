@@ -24,6 +24,9 @@ export {
   injectTabStopScript,
   expandUdfTabStops,
 } from './parsers/tab-stops';
+export { LIST_MARKER_CSS } from './utils/list-types';
+export { uyapLineHeightPt } from './utils/line-height';
+export { findUnbreakableWords, splitAtJoints, type UnbreakableWord } from './utils/word-wrap';
 export { IFile, IFileSystem } from './interfaces/IFileSystem';
 export {
   BrowserFile,
@@ -37,6 +40,26 @@ export { htmlToUdfBytes, udfToHtml } from './formats/html';
 export type { UDFSignature, UdfSignerSummary } from './models/UDFSignature';
 export { attachUdfSignature, removeUdfSignature } from './formats/udf-signature';
 export { sanitizeEditorHtml, editorA4Css, wrapEditorHtml } from './formats/editor-html';
+export {
+  createPageNumber,
+  pageNumberCss,
+  pageNumberView,
+  parsePageNumber,
+  type PageNumberAlign,
+  type PageNumberView,
+  type UDFPageNumber,
+} from './utils/page-number';
+export { verificationImage, type UdfVerification } from './utils/verification';
+export { HEADING_SIZES_PT } from './utils/headings';
+export { IMAGE_LINE_PT, fitImage, type BoxSize } from './utils/image-fit';
+export {
+  DEFAULT_BACKGROUND_MARGIN,
+  DEFAULT_PAGE_SETUP,
+  pageSetupHtml,
+  takePageSetup,
+  type PageBackground,
+  type PageSetup,
+} from './utils/page-setup';
 export { isEmbeddableImageSource } from './utils/image-source';
 export {
   CM_TO_PT,
@@ -44,9 +67,13 @@ export {
   DEFAULT_A4_MARGINS,
   cmToPt,
   cmToTwip,
+  marginPtToCm,
   marginsToPt,
   marginsToTwip,
   udfMarginsCm,
+  uyapSideMargins,
+  A4_WIDTH_PT,
+  A4_HEIGHT_PT,
   type CmMargins,
 } from './formats/margins';
 export {

@@ -2,6 +2,24 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.19] — 2026-12-28
+
+UYAP Doküman Editörü ile aynı görünüm (`docs/UDF_EDITOR.md` §21–§25).
+
+### Eklenenler
+- Sayfa numarası, yatay sayfa, arka plan resmi (`<bgImage>`) ve UYAP'tan indirilen belgenin doğrulama satırı ile karekodu okunur, çizilir ve geri yazılır.
+- `uyapLineHeightPt`, `findUnbreakableWords`, `fitImage`, `takePageSetup`/`pageSetupHtml`, `pageNumberView` ve `verificationImage` dışa açıldı.
+
+### Düzeltilenler
+- Liste, sekme durağı (hizasıyla), vurgu, çoklu boşluk, paragraf boşluğu, `Hanging`, eksi ve cm girinti kayıtta kaybolmaz.
+- Tablo: satırın kendi `columnSpans` ağırlığı okunur ve yazılır, sütun enleri yuvarlanmaz, çizgi UYAP'ın `borderCell` değeriyle yazılır, hücre içindeki tablo kaybolmaz.
+- Üst bilgi dosyada ilk, alt bilgi son öğedir. Sayfa kesmesi UYAP'ta çalışır. Başlıklar punto ve kalınlığıyla yazılır.
+
+### Değişenler
+- npm paketine `README.md`, `CHANGELOG.md` ve `LICENSE` dosyaları eklendi (`files` alanı); npm sayfasında README görünür.
+- Satır yüksekliği UYAP kuralıyla hesaplanır (Times New Roman 12 punto: 14 pt). Sayfa sayısı bekleyen testler etkilenebilir.
+- Paragraf içindeki satır sonu (`<br>`) UDF'ye ayrı paragraf olarak yazılır; UYAP satır sonunu göstermez.
+
 ## [0.12.18] — 2026-12-27
 
 ### Düzeltilenler

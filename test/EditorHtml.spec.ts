@@ -220,7 +220,7 @@ describe('wrapEditorHtml', () => {
       'body { font-family: "Times New Roman", "Liberation Serif", Tinos, serif;',
     );
     expect(html).toContain('p { margin: 0 0 6pt; line-height: 1.5; }');
-    expect(html).toContain('td, th { border: 1px solid #000; padding: 4pt;');
+    expect(html).toContain('td, th { outline: 1px solid #000; outline-offset: -0.5px; border: 0; padding: 0 1pt 0 3pt;');
     // Editöre özel CSS korunur
     expect(html).toContain('min-height: calc(29.7cm - 5cm)');
     expect(html).toContain('.kvkk { font-size: 9pt; text-align: justify; }');
@@ -275,5 +275,44 @@ describe('girişler', () => {
     for (const entry of [rootEntry, browserEntry]) {
       expect(entry.DOCUMENT_SPACING).toEqual({ lineHeight: 1, paragraphSpacingPt: 6 });
     }
+  });
+});
+
+// docs/UDF_EDITOR.md §21, AK1, AK9: vurgu ve liste türü temizlikte kaybolmaz.
+describe('vurgu ve liste türü', () => {
+  it('mark etiketi ve rengi kalır, tehlikeli stil atılır', () => {
+    const cleaned = sanitizeEditorHtml(
+      '<p><mark data-color="#ffff00" style="background-color: #ffff00; position: fixed" onclick="x()">v</mark></p>',
+    );
+    expect(cleaned).toMatch(/<mark[^>]*style="[^"]*background-color:\s*#ffff00/);
+    expect(cleaned).not.toContain('position');
+    expect(cleaned).not.toContain('onclick');
+  });
+
+  it('listenin UYAP türü ve başlangıcı kalır', () => {
+    const cleaned = sanitizeEditorHtml(
+      '<ul data-bullet-type="BULLET_TYPE_ARROW" data-baska="1"><li><p>a</p></li></ul>' +
+        '<ol data-number-type="NUMBER_TYPE_ROMAN_BIG_DOT" start="3"><li><p>b</p></li></ol>',
+    );
+    expect(cleaned).toContain('data-bullet-type="BULLET_TYPE_ARROW"');
+    expect(cleaned).toContain('data-number-type="NUMBER_TYPE_ROMAN_BIG_DOT"');
+    expect(cleaned).toContain('start="3"');
+    expect(cleaned).not.toContain('data-baska');
+  });
+
+  it('editörün vurgusu dosyaya arka plan rengi olarak yazılır', async () => {
+    const bytes = await browserEntry.htmlToUdfBytes(
+      wrapEditorHtml(
+        sanitizeEditorHtml(
+          '<p>düz <mark data-color="#ffff00" style="background-color: #ffff00; color: inherit">vurgu</mark></p>',
+        ),
+        undefined,
+        DOCUMENT_SPACING,
+      ),
+    );
+    const { default: JSZip } = await import('jszip');
+    const xml = await (await JSZip.loadAsync(bytes)).file('content.xml')!.async('string');
+    const colors = [...xml.matchAll(/<content[^>]*background="([^"]*)"/g)];
+    expect(colors.map((match) => Number(match[1]) | 0)).toEqual([-256]);
   });
 });

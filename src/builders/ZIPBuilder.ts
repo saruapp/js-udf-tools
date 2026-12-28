@@ -5,11 +5,17 @@ import { IFile, IFileSystem } from '../interfaces/IFileSystem';
 export class ZIPBuilder {
   constructor(private fs: IFileSystem) {}
 
-  async createUDF(xmlContent: string, outputPath: string): Promise<IFile> {
+  async createUDF(
+    xmlContent: string,
+    outputPath: string,
+    documentProperties?: string | null,
+  ): Promise<IFile> {
     const zip = new JSZip();
 
     // content.xml'i ekle
     zip.file('content.xml', xmlContent);
+
+    if (documentProperties) zip.file('documentproperties.xml', documentProperties);
 
     // ZIP oluştur
     const zipData = await zip.generateAsync({ type: 'uint8array' });

@@ -9,12 +9,13 @@ export interface UDFProperties {
     headerFOffset?: number;
     footerFOffset?: number;
   };
+  /** UYAP `<bgImage>`: resim, kâğıt kenarına verilen uzaklıklar (pt) içine gerilir. */
   bgImage?: {
-    imageData?: string; // base64
-    imageSource?: string;
-    align?: string;
-    repeat?: string;
-    watermark?: boolean;
-    opacity?: number;
+    /** base64 */
+    imageData: string;
+    marginTop: number;
+    marginRight: number;
+    marginBottom: number;
+    marginLeft: number;
   };
 }

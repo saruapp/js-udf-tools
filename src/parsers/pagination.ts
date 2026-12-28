@@ -7,8 +7,9 @@ import type {
   UDFParagraph,
   UDFTable,
 } from '../models/UDFElements';
-import { decorationBlocks, paragraphContents } from '../models/UDFElements';
+import { decorationBlocks, pageBreakText, paragraphContents } from '../models/UDFElements';
 import type { ParsedUdfDocument } from './UDFParser';
+import { uyapLineHeightPt } from '../utils/line-height';
 
 /**
  * Deterministic page-splitting model for `renderUdfHtml` (docs/Docs.md —
@@ -147,6 +148,10 @@ export function paginateDocument(
   for (const element of body) {
     if (element.type === 'page-break') {
       flush();
+      for (const paragraph of pageBreakText(doc.content, element)) {
+        current.push(paragraph);
+        used += measureElement(doc, paragraph, contentWidth);
+      }
       continue;
     }
 
@@ -212,6 +217,7 @@ function measureParagraph(
   const references = paragraphContents(paragraph);
   let textWidth = 0;
   let fontSize = styleSize(doc, paragraph.style) ?? 0;
+  const family = references.find((reference) => reference.family)?.family ?? 'Times New Roman';
 
   for (const reference of references) {
     if (reference.image) continue;
@@ -242,7 +248,7 @@ function measureParagraph(
       : DEFAULT_LINE_SPACING;
 
   return (
-    lines * fontSize * lineSpacing +
+    lines * uyapLineHeightPt(family, fontSize, lineSpacing) +
     (paragraph.spaceBefore ?? 0) +
     (paragraph.spaceAfter ?? 0) +
     imageRowsHeight(
@@ -269,8 +275,12 @@ function measureRow(
     (max, cell) =>
       Math.max(
         max,
-        cell.paragraphs.reduce(
-          (sum, paragraph) => sum + measureParagraph(doc, paragraph, cellWidth),
+        decorationBlocks(cell).reduce(
+          (sum, block) =>
+            sum +
+            (block.type === 'table'
+              ? measureTable(doc, block, cellWidth)
+              : measureParagraph(doc, block, cellWidth)),
           0,
         ),
       ),

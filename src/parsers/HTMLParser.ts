@@ -1,4 +1,5 @@
 import { HTMLElement, NodeType, parse } from 'node-html-parser';
+import { HEADING_STYLES } from '../utils/headings';
 
 export interface ParsedHTML {
   root: HTMLElement;
@@ -21,6 +22,7 @@ const TAG_DEFAULT_STYLES: Record<string, Record<string, string>> = {
   s: { 'text-decoration': 'line-through' },
   strike: { 'text-decoration': 'line-through' },
   del: { 'text-decoration': 'line-through' },
+  ...HEADING_STYLES,
 };
 
 export class HTMLParser {
@@ -181,8 +183,13 @@ export class HTMLParser {
 
       computed.set(el, ownStyles);
 
-      // Miras alınan özellikler
-      const inherited = { ...ownStyles };
+      // Miras alınan özellikler. Kutunun kendi ölçüleri çocuğa geçmez: çizgisiz
+      // hücrenin içindeki çizgili tablo çizgisini kaybetmesin.
+      const inherited = Object.fromEntries(
+        Object.entries(ownStyles).filter(
+          ([name]) => !/^(?:border|outline|padding|width|height)(?:-|$)/.test(name),
+        ),
+      );
       const inheritProps = [
         'color',
         'font-family',

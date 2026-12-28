@@ -1,6 +1,8 @@
 import { applyTabStopMarkers, injectTabStopMarkers } from './docx-tab-stops';
 import { prepareHtmlForDocx } from './docx-styles';
 import { DEFAULT_A4_MARGINS, marginsToTwip, type CmMargins } from './margins';
+import { takePageSetup } from '../utils/page-setup';
+import { DOCX_TABLE_CSS, TABLE_CSS } from '../utils/table-grid';
 
 /**
  * HTML → DOCX (OOXML) üretimi.
@@ -58,8 +60,13 @@ export async function renderHtmlToDocx(
 ): Promise<Uint8Array> {
   const convert = await loadConverter();
   const margins = marginsToTwip(options.margins ?? DEFAULT_A4_MARGINS);
-  const result = await convert(injectTabStopMarkers(legacyBreaks(prepareHtmlForDocx(html))), null, {
-    orientation: 'portrait',
+  // Word arka plan resmi taşınmaz; yalnız kâğıdın yönü uygulanır.
+  const { html: content, setup } = takePageSetup(html);
+  const prepared = injectTabStopMarkers(
+    legacyBreaks(prepareHtmlForDocx(content.replace(TABLE_CSS, DOCX_TABLE_CSS))),
+  );
+  const result = await convert(prepared, null, {
+    orientation: setup.landscape ? 'landscape' : 'portrait',
     pageSize: A4_TWIPS,
     margins,
     browserLayout: true,

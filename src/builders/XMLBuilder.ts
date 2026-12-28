@@ -14,6 +14,7 @@ import {
 } from '../models/UDFElements';
 import { UDFProperties } from '../models/UDFProperties';
 import { UDFStyle } from '../models/UDFStyles';
+import { uyapListType } from '../utils/list-types';
 
 export class XMLBuilder {
   /**
@@ -39,6 +40,8 @@ export class XMLBuilder {
     // <styles> bölümü
     this.buildStyles(root, doc.styles);
 
+    if (doc.verification?.webId) root.ele('webID', { id: doc.verification.webId });
+
     // Opsiyonel <data>
     if (doc.data) {
       // data yapısını da oluşturabiliriz, şimdilik atlıyoruz
@@ -63,7 +66,18 @@ export class XMLBuilder {
         footerFOffset: pf.footerFOffset,
       });
     }
-    // bgImage vb. eklenebilir
+    const background = properties.bgImage;
+    if (background) {
+      // `Rigt` UYAP'ın kendi yazımıdır.
+      propsElem.ele('bgImage', {
+        bgImageSource: '',
+        bgImageData: background.imageData,
+        bgImageBottomMargin: background.marginBottom,
+        bgImageUpMargin: background.marginTop,
+        bgImageRigtMargin: background.marginRight,
+        bgImageLeftMargin: background.marginLeft,
+      });
+    }
   }
 
   private buildElements(parent: any, elements: UDFElement[]) {
@@ -99,8 +113,9 @@ export class XMLBuilder {
     attrs.RightIndent = p.rightIndent ?? 0;
     if (p.firstLineIndent !== undefined && p.firstLineIndent !== 0)
       attrs.FirstLineIndent = p.firstLineIndent;
-    if (p.spaceBefore) attrs.SpaceBefore = p.spaceBefore;
-    if (p.spaceAfter) attrs.SpaceAfter = p.spaceAfter;
+    if (p.hanging) attrs.Hanging = p.hanging;
+    if (p.spaceBefore) attrs.SpaceAbove = p.spaceBefore;
+    if (p.spaceAfter) attrs.SpaceBelow = p.spaceAfter;
     // UDF, satır aralığını "ek aralık" olarak saklar: çarpan − 1.
     // 1.0 → atlanır (tek satır), 2.0 → 1.0, 2.5 → 1.5.
     if (p.lineSpacing !== undefined) {
@@ -109,8 +124,8 @@ export class XMLBuilder {
     }
     if (p.bulleted) attrs.Bulleted = p.bulleted;
     if (p.numbered) attrs.Numbered = p.numbered;
-    if (p.bulletType) attrs.BulletType = p.bulletType;
-    if (p.numberType) attrs.NumberType = p.numberType;
+    if (p.bulletType) attrs.BulletType = uyapListType(p.bulletType);
+    if (p.numberType) attrs.NumberType = uyapListType(p.numberType);
     if (p.listId !== undefined) attrs.ListId = p.listId;
     if (p.numberSetted !== undefined && p.numberSetted !== 0) attrs.NumberSetted = p.numberSetted;
     if (p.listLevel !== undefined && p.listLevel !== 0) attrs.ListLevel = p.listLevel;
@@ -127,6 +142,8 @@ export class XMLBuilder {
         pElem.ele('tab', {
           startOffset: content.startOffset,
           length: content.length,
+          ...(content.family ? { family: content.family } : {}),
+          ...(content.size !== undefined ? { size: content.size } : {}),
         });
         continue;
       }
@@ -163,6 +180,7 @@ export class XMLBuilder {
       const rowElem = tableElem.ele('row', {
         rowName: `row${index + 1}`,
         rowType: 'dataRow',
+        ...(row.columnSpans ? { columnSpans: row.columnSpans } : {}),
       });
       for (const cell of row.cells) {
         const attrs: Record<string, any> = {};
@@ -170,9 +188,7 @@ export class XMLBuilder {
         if (cell.colspan) attrs.colspan = cell.colspan;
         if (cell.rowspan && cell.rowspan > 1) attrs.rowspan = cell.rowspan;
         const cellElem = rowElem.ele('cell', attrs);
-        for (const para of cell.paragraphs) {
-          this.buildParagraph(cellElem, para);
-        }
+        this.buildDecorationBlocks(cellElem, cell);
       }
     });
   }
@@ -192,27 +208,28 @@ export class XMLBuilder {
   }
 
   private buildHeader(parent: any, h: UDFHeader) {
-    const headerElem = parent.ele('header');
+    const headerElem = parent.ele('header', { ...h.pageNumber });
     this.buildDecorationBlocks(headerElem, h);
   }
 
   private buildFooter(parent: any, f: UDFFooter) {
-    const attrs: Record<string, any> = {};
+    const attrs: Record<string, any> = { ...f.pageNumber };
     if (f.pageNumberSpec) attrs['pageNumber-spec'] = f.pageNumberSpec;
     const footerElem = parent.ele('footer', attrs);
     this.buildDecorationBlocks(footerElem, f);
   }
 
-  /** Üst/alt bilgi içeriği: paragraf ve antet tablosu, sırasıyla. */
-  private buildDecorationBlocks(parent: any, decoration: UDFHeader | UDFFooter) {
+  /** Üst/alt bilgi ya da hücre içeriği: paragraf ve tablo, sırasıyla. */
+  private buildDecorationBlocks(parent: any, decoration: Pick<UDFHeader, 'paragraphs' | 'blocks'>) {
     for (const block of decorationBlocks(decoration)) {
       if (block.type === 'table') this.buildTable(parent, block);
       else this.buildParagraph(parent, block);
     }
   }
 
-  private buildPageBreak(parent: any, _pb: UDFPageBreak) {
-    parent.ele('page-break');
+  private buildPageBreak(parent: any, pb: UDFPageBreak) {
+    const breakElem = parent.ele('page-break');
+    for (const paragraph of pb.paragraphs ?? []) this.buildParagraph(breakElem, paragraph);
   }
 
   private buildStyles(parent: any, styles: UDFStyle[]) {

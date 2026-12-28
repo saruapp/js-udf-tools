@@ -196,10 +196,17 @@ dönüştürücüleri, RN WebView) `<style>` varsayılanlarını kaçırmaz. Ç�
 `<!doctype html>` ile başlar, inline CSS + data-URI resimler içerir; iframe
 (`sandbox`) veya headless tarayıcıda güvenle kullanılır.
 
-Footer `pageNumberSpec` alanı (`pageNumber-spec`, ör. `BSP32_2088`) UDF
-modelinde korunur ve HTML çıktısında `data-page-number-spec` niteliği olarak
-yazılır. **Görsel çizgi/sayfa numarası render'ı kütüphanede yoktur** (UYAP
-editörü/spec yorumu; bkz. Sınırlamalar).
+Sayfa numarası (`pageNumber-spec`, ör. `BSP32_2088`) UYAP'taki yerinde çizilir ve
+bütün `pageNumber-*` öznitelikleri kayıtta korunur (`parsePageNumber`,
+`createPageNumber`, `pageNumberView`). Numaranın yanındaki kenar çizgisi çizilmez.
+
+Yatay sayfa, arka plan resmi (`<bgImage>`) ve UYAP'tan indirilen belgenin
+doğrulama satırı ile karekodu da çizilir. Editör HTML'inde bunlar baştaki
+`data-page-setup` işaretiyle taşınır (`takePageSetup`, `pageSetupHtml`).
+
+**UYAP satır yüksekliği:** `uyapLineHeightPt(aile, punto, aralık)` satırın UYAP Doküman
+Editörü'ndeki yüksekliğini (pt) verir; tek satır aralığı puntonun değil yazı tipinin
+yüksekliğidir (Times New Roman 12 punto → 14 pt).
 
 ### 4. Editör boru hattı: temizle → A4 sar → UDF
 
@@ -605,13 +612,14 @@ const converter = new UDFConverter(new MemoryFS());
 | `<strong>`, `<b>` / `<em>`, `<i>` | Kalın / italik |
 | `<u>` / `<s>`, `<strike>`, `<del>` | Altı çizili / üstü çizili |
 | `<sub>`, `<sup>` | Alt/üst simge (`subscript`/`superscript`) |
-| `<br>` | Paragraf içi satır sonu (`\n`, HTML'e `<br>` olarak döner) |
-| `<ul>` / `<ol>` + `<li>` | `<paragraph Bulleted/Numbered>` (+ `BulletType`, `NumberType`, `ListId`, `NumberSetted`) |
+| `<br>` | Ayrı paragraf (UYAP paragraf içindeki satır sonunu göstermez) |
+| `<ul>` / `<ol>` + `<li>` | `<paragraph Bulleted/Numbered>` (+ `BulletType`, `NumberType`, `ListId`, `NumberSetted`; tür adları UYAP'ın tanıdığı adlara çevrilir) |
 | `<table>`, `<tr>`, `<td>`, `<th>` | `<table>`, `<row>`, `<cell>` (colspan/rowspan/renk) |
 | `<img src="data:image/…;base64,…">` | `<image>` (`<paragraph>` içinde) |
 | `<img src="dizin/dosya.png">` | `resourceDir` ile otomatik base64'e çevrilir |
 | `<header>` / `<footer>` | `<header>` / `<footer>`; footer'da `data-page-number-spec` → `pageNumber-spec` |
-| `page-break-before: always` (sınıf/inline) | `<page-break>` |
+| `page-break-before: always` (sınıf/inline) | `<page-break><paragraph/></page-break>` (UYAP'ta yeni sayfa) |
+| `<mark style="background-color:…">` | `background` (vurgu) |
 | Metinde `\t` / `&#9;` | `<tab startOffset length="1"/>` |
 | CSS `tab-stops: 105pt` veya `data-tab-stops` | `<paragraph TabSet="105.0:0:0">` (çoklu durak virgüllü; `pos:align:leader`) |
 | `<p class="blank-line"></p>` | Ayrı boş satır paragrafı (içeriği tek `\n`) |
@@ -642,9 +650,10 @@ const converter = new UDFConverter(new MemoryFS());
 Henüz desteklenmeyen UDF özellikleri:
 
 - UYAP form alanı (`<field>`) düz yazı olarak okunur; alan adı ve grup bilgisi korunmaz
-- Footer `pageNumber-spec`'in **görsel render'ı** (çizgi/sayfa numarası çizimi
-  UYAP editörüne/spec yorumuna aittir; kütüphane yalnızca alanı korur)
-- Sayfa kenarlıkları, sayfa sütunları, arka plan resimleri (`<bgImage>`)
+- Sayfa numarasının yanındaki kenar çizgisi (öznitelik korunur, çizilmez)
+- Sayfa kenarlıkları, sayfa sütunları
+- Hücre birleşimi UYAP'ta `colspan`/`rowspan` ile değil, satırın kendi
+  `columnSpans` ağırlıklarıyla yazılır; aşağı birleşen hücrenin altına boş hücre konur
 - Şablon `<data>` bölümü ve alan değer çözümlemesi
 - CSS: `text-transform`, `border*`, `display:flex`, `page-break-inside`
   (sayfalama `page-break-before` ile yapılır)

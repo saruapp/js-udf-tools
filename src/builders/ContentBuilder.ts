@@ -1,5 +1,5 @@
 import { HTMLElement, NodeType } from 'node-html-parser';
-import { isBlockElement } from '../utils/domUtils';
+import { isBlockElement, isPageBreakElement } from '../utils/domUtils';
 
 /** İçindeki resmin satır içi sayıldığı bloklar. */
 const TEXT_BLOCK_TAG = /^(?:p|h[1-6]|li)$/;
@@ -25,6 +25,8 @@ export interface ContentBuildResult {
   blockElements: HTMLElement[];
   blockTextPieces: Map<HTMLElement, TextPiece[]>;
   imageOffsets: Map<HTMLElement, number>;
+  /** Sayfa kesmesi → kesmenin kendi satır sonunun konumu. */
+  breakOffsets: Map<HTMLElement, number>;
 }
 
 export class ContentBuilder {
@@ -36,6 +38,7 @@ export class ContentBuilder {
     const blockElements: HTMLElement[] = [];
     const blockTextPieces = new Map<HTMLElement, TextPiece[]>();
     const imageOffsets = new Map<HTMLElement, number>();
+    const breakOffsets = new Map<HTMLElement, number>();
 
     let currentOffset = 0;
     // Tek paylaşılan blok: alt bloktan dönünce bayat konteynere metin yazılmasını
@@ -130,6 +133,16 @@ export class ContentBuilder {
       if (!textBlock) appendBlockNewline(element);
     };
 
+    /** Üst/alt bilgi dışında yazı ya da tablo çıktı mı? */
+    const hasBodyContent = (): boolean =>
+      blockElements.some(
+        (block) =>
+          (block.tagName?.toLowerCase() === 'table' ||
+            (blockTextPieces.get(block)?.length ?? 0) > 0) &&
+          !block.closest('header') &&
+          !block.closest('footer'),
+      );
+
     const traverseChildren = (el: HTMLElement) => {
       // Kaynak HTML'de `<br/>` sonrası satır sonu yalnız biçimlendirmedir;
       // açık break zaten eklendi (CDATA'da çift `\n` oluşmasın).
@@ -177,12 +190,20 @@ export class ContentBuilder {
               continue;
             }
 
-            const styles = computedStyles.get(element) || {};
-            const isPageBreak = styles['page-break-before'] === 'always';
-            const visible = this.hasVisibleContent(element);
+            const isPageBreak = isPageBreakElement(element, computedStyles);
+            // Belgenin en başındaki kesme boş bir ilk sayfa açardı.
+            if (isPageBreak && hasBodyContent()) {
+              breakOffsets.set(element, currentOffset);
+              fullText.push('\n');
+              currentOffset += 1;
+            }
+            // Yalnız sekme içeren paragraf da kendi satırıdır.
+            const visible =
+              this.hasVisibleContent(element) ||
+              (TEXT_BLOCK_TAG.test(tag) && (element.textContent || '').includes('\t'));
             // Boş tablo hücresi: UYAP en az bir içerik bekler; boşluk karakteri
             // yazılır (resmî editörün boş hücre karşılığı).
-            if ((tag === 'td' || tag === 'th') && !visible) {
+            if ((tag === 'td' || tag === 'th') && !visible && !element.querySelector('p')) {
               const spacePiece: TextPiece = {
                 text: ' ',
                 startOffset: currentOffset,
@@ -199,8 +220,8 @@ export class ContentBuilder {
             // Boş `page-break` div'leri metin içermez ama yine de eleman
             // sırasına girmeli (SPEC: page-break-before desteği). Boş tablo da
             // (tüm hücreler boş) öğe ağacında yer almalı; aksi halde tablo
-            // düşer.
-            if (isPageBreak || visible || tag === 'table') {
+            // düşer. Boş üst/alt bilgi de sayfada yer tutar.
+            if (isPageBreak || visible || /^(?:table|header|footer)$/.test(tag)) {
               blockElements.push(element);
               blockTextPieces.set(element, []);
               currentBlock = element;
@@ -221,11 +242,11 @@ export class ContentBuilder {
             afterBreak = false;
           }
           // Yalnız sekme içeren metin düğümü de UDF `<tab/>` üretir.
-          // Resimli paragrafta resimlerin arasındaki boşluk da içeriktir.
+          // Yazının ucundaki ya da iki biçimin arasındaki boşluk da içeriktir.
           if (
             text.trim().length > 0 ||
             text.indexOf('	') !== -1 ||
-            this.isSpaceBesideImage(text, node.parentNode, traversalRoot)
+            this.isInlineSpace(text, node.parentNode, traversalRoot)
           ) {
             if (!currentBlock) {
               currentBlock = node.parentNode;
@@ -280,6 +301,7 @@ export class ContentBuilder {
       blockElements,
       blockTextPieces,
       imageOffsets,
+      breakOffsets,
     };
   }
 
@@ -316,12 +338,16 @@ export class ContentBuilder {
     return besideText ? block : null;
   }
 
-  /** Resimli paragrafta satır sonu içermeyen boşluk mu? (resimlerin arası açılır) */
-  private isSpaceBesideImage(text: string, parent: HTMLElement, root: HTMLElement): boolean {
+  /** Yazının içindeki boşluk mu? Satır sonlu boşluk ve blokların arası sayılmaz. */
+  private isInlineSpace(text: string, parent: HTMLElement, root: HTMLElement): boolean {
     if (text.length === 0 || /[\r\n]/.test(text)) return false;
     const block = this.findNearestBlock(parent, root);
+    if (!TEXT_BLOCK_TAG.test(block.tagName?.toLowerCase() ?? '')) return false;
     return (
-      TEXT_BLOCK_TAG.test(block.tagName?.toLowerCase() ?? '') && block.querySelector('img') !== null
+      block.querySelector('img') !== null ||
+      !block.childNodes.some(
+        (node) => node.nodeType === NodeType.ELEMENT_NODE && isBlockElement(node as HTMLElement),
+      )
     );
   }
 

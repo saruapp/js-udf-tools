@@ -1,3 +1,5 @@
+import type { UDFPageNumber } from '../utils/page-number';
+
 // shared/udf-converter/models/UDFElements.ts
 
 export type UDFElementType = 'paragraph' | 'table' | 'image' | 'header' | 'footer' | 'page-break';
@@ -8,6 +10,8 @@ export interface UDFParagraph {
   leftIndent?: number;
   rightIndent?: number;
   firstLineIndent?: number;
+  /** Devam satırlarının sol girintiye eklenen payı (UDF `Hanging`, asılı girinti). */
+  hanging?: number;
   spaceBefore?: number;
   spaceAfter?: number;
   lineSpacing?: number;
@@ -68,6 +72,8 @@ export interface UDFTable {
 }
 
 export interface UDFRow {
+  /** Satırın kendi hücre ağırlıkları (birleşik satır). */
+  columnSpans?: string;
   cells: UDFCell[];
 }
 
@@ -88,6 +94,8 @@ export interface UDFCell {
   /** UYAP çerçeve özellik maskesi (ör. `15`). */
   borderSpec?: string;
   paragraphs: UDFParagraph[];
+  /** Paragraflar ve iç içe tablolar, sırasıyla (yoksa yalnız `paragraphs`). */
+  blocks?: UDFDecorationBlock[];
 }
 
 export interface UDFImage {
@@ -103,7 +111,7 @@ export interface UDFImage {
   description?: string;
 }
 
-/** Üst/alt bilgi içeriği: paragraf ya da antet tablosu. */
+/** Üst/alt bilgi ya da hücre içeriği: paragraf ya da tablo. */
 export type UDFDecorationBlock = UDFParagraph | UDFTable;
 
 export interface UDFHeader {
@@ -113,6 +121,8 @@ export interface UDFHeader {
   blocks?: UDFDecorationBlock[];
   background?: number;
   foreground?: number;
+  /** Sayfa numarası öznitelikleri. HTML köprüsü: `data-page-number` (JSON). */
+  pageNumber?: UDFPageNumber;
 }
 
 export interface UDFFooter {
@@ -123,14 +133,21 @@ export interface UDFFooter {
   background?: number;
   foreground?: number;
   /**
-   * UDF `pageNumber-spec` (ör. `BSP32_2088` — UYAP'ın çizgili alt bilgi
-   * belirteci). HTML köprüsü: `data-page-number-spec`; XML: `pageNumber-spec`.
+   * UDF `pageNumber-spec` (ör. `BSP32_2088`: ortada `1/3`).
+   * HTML köprüsü: `data-page-number-spec`; XML: `pageNumber-spec`.
    */
   pageNumberSpec?: string;
+  /** Sayfa numarasının bütün öznitelikleri. HTML köprüsü: `data-page-number` (JSON). */
+  pageNumber?: UDFPageNumber;
 }
 
 export interface UDFPageBreak {
   type: 'page-break';
+  /**
+   * UYAP kesmenin içine bir paragraf koyar; paragrafsız `<page-break/>`i yok
+   * sayar. Yazısı yeni sayfanın başında durur.
+   */
+  paragraphs?: UDFParagraph[];
 }
 
 export type UDFElement = UDFParagraph | UDFTable | UDFImage | UDFHeader | UDFFooter | UDFPageBreak;
@@ -145,7 +162,19 @@ export function paragraphContents(paragraph: UDFParagraph): UDFContentReference[
   return [{ startOffset: image.startOffset ?? 0, length: image.length ?? 1, image }, ...contents];
 }
 
-/** Üst/alt bilginin sıralı içeriği. */
-export function decorationBlocks(decoration: UDFHeader | UDFFooter): UDFDecorationBlock[] {
+/** Kesmenin içindeki yazılı paragraflar (yalnız satır sonu taşıyan atlanır). */
+export function pageBreakText(content: string, element: UDFPageBreak): UDFParagraph[] {
+  return (element.paragraphs ?? []).filter((paragraph) =>
+    paragraphContents(paragraph).some(
+      ({ image, startOffset, length }) =>
+        image || content.slice(startOffset, startOffset + length).trim() !== '',
+    ),
+  );
+}
+
+/** Üst/alt bilginin ya da hücrenin sıralı içeriği. */
+export function decorationBlocks(
+  decoration: Pick<UDFHeader, 'paragraphs' | 'blocks'>,
+): UDFDecorationBlock[] {
   return decoration.blocks ?? decoration.paragraphs;
 }

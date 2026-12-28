@@ -1,7 +1,20 @@
 import sanitizeHtml from 'sanitize-html';
 import { wrapA4Html, type DocumentSpacingOptions } from '../utils/wrap-a4';
-import { DEFAULT_A4_MARGINS, type CmMargins } from './margins';
+import {
+  A4_HEIGHT_PT,
+  A4_WIDTH_PT,
+  DEFAULT_A4_MARGINS,
+  cmToPt,
+  uyapSideMargins,
+  type CmMargins,
+} from './margins';
 import { compactImageSource } from '../utils/image-source';
+import { PARAGRAPH_END_CSS } from '../utils/line-height';
+import { LIST_CSS } from '../utils/list-types';
+import { pageNumberCss, pageNumberView, parsePageNumber } from '../utils/page-number';
+import { fitImage } from '../utils/image-fit';
+import { verificationImage } from '../utils/verification';
+import { pageBackgroundCss, takePageSetup, type PageSetup } from '../utils/page-setup';
 
 /**
  * Editör belgesi HTML boru hattı (tarayıcı-güvenli).
@@ -21,6 +34,7 @@ import { compactImageSource } from '../utils/image-source';
  * `pageNumber-spec`, SPEC §9.4) turda korunur. SPEC §10.3: `renderUdfHtml`
  * imza bloğunun `udf-signature*` sınıfları ile `section` üzerindeki
  * `data-udf-signature` / `data-qualified` nitelikleri de allowlist'te korunur.
+ * `mark` editörün vurgusudur; `colgroup`/`col` tablonun sütun genişlikleridir.
  * Betik/çerçeve/medya gömme etiketleri kesinlikle dışarıdadır.
  */
 const ALLOWED_TAGS = [
@@ -34,8 +48,11 @@ const ALLOWED_TAGS = [
   'del',
   'sub',
   'sup',
+  'mark',
   'br',
   'table',
+  'colgroup',
+  'col',
   'tbody',
   'thead',
   'tr',
@@ -136,6 +153,7 @@ const ALLOWED_STYLE_PROPERTIES = new Set([
   'text-decoration',
   'text-decoration-line',
   'text-align',
+  'text-align-last',
   'text-indent',
   'line-height',
   'letter-spacing',
@@ -269,11 +287,13 @@ export function sanitizeEditorHtml(html: string): string {
       '*': ['class', 'style', 'title'],
       a: ['href', 'target', 'rel', 'title'],
       img: ['src', 'alt', 'width', 'height'],
-      td: ['colspan', 'rowspan'],
-      th: ['colspan', 'rowspan'],
-      ol: ['start'],
+      td: ['colspan', 'rowspan', 'colwidth'],
+      th: ['colspan', 'rowspan', 'colwidth'],
+      ol: ['start', 'data-number-type'],
+      ul: ['data-bullet-type'],
+      li: ['data-tab-stops'],
       table: ['border', 'cellpadding', 'cellspacing'],
-      p: ['data-tab-stops'],
+      p: ['data-tab-stops', 'data-split'],
       h1: ['data-tab-stops'],
       h2: ['data-tab-stops'],
       h3: ['data-tab-stops'],
@@ -281,8 +301,16 @@ export function sanitizeEditorHtml(html: string): string {
       h5: ['data-tab-stops'],
       h6: ['data-tab-stops'],
       section: ['data-page', 'data-udf-signature', 'data-qualified'],
-      div: ['data-page-break'],
-      footer: ['data-page-number-spec'],
+      div: [
+        'data-page-break',
+        'data-page-setup',
+        'data-background-margins',
+        'data-web-id',
+        'data-verification-code',
+        'data-registry',
+      ],
+      header: ['data-page-number'],
+      footer: ['data-page-number-spec', 'data-page-number'],
     },
     allowedSchemes: ['data', 'http', 'https', 'mailto'],
     allowedSchemesByTag: { img: ['data'], a: ['http', 'https', 'mailto'] },
@@ -296,6 +324,64 @@ export function sanitizeEditorHtml(html: string): string {
   });
 }
 
+/** Üst/alt bilginin kâğıt kenarına uzaklığı (UYAP `headerFOffset`/`footerFOffset`). */
+const DECORATION_OFFSET = '20pt';
+
+/**
+ * Sayfanın kâğıdı bölümün kendisidir: UYAP'ın alt kenar boşluğuna indirdiği
+ * satır, üst/alt bilgi ve arka plan resmi boşluğun içinde durur. Tarayıcı
+ * `@page` boşluğuna çizmediği için sayfalar boşluksuz basılır, boşluğu bölüm
+ * verir; adlı sayfa tanımayan tarayıcıda her şey yazı alanında kalır.
+ */
+function sheetCss({ top, right, bottom, left }: CmMargins, setup: PageSetup): string {
+  const width = setup.landscape ? A4_HEIGHT_PT : A4_WIDTH_PT;
+  const side = uyapSideMargins(cmToPt(left), cmToPt(right), width);
+  const [sheetWidth, height] = setup.landscape ? ['29.7cm', '21cm'] : ['21cm', '29.7cm'];
+  return `@page udf-kagit { size: A4${setup.landscape ? ' landscape' : ''}; margin: 0; }
+@supports (page: udf-kagit) {
+section[data-page] { page: udf-kagit; position: relative; box-sizing: border-box; width: ${sheetWidth}; height: calc(${height} - 1px); min-height: 0; padding: ${top}cm ${side.right}pt ${bottom}cm ${side.left}pt; }
+section[data-page] > * { flex: none; }
+section[data-page] > header, section[data-page] > footer { display: flex; flex-direction: column; }
+section[data-page] > header { position: relative; min-height: calc(${top}cm - ${DECORATION_OFFSET}); margin: calc(${DECORATION_OFFSET} - ${top}cm) 0 0; }
+section[data-page] > footer { position: absolute; right: ${side.right}pt; bottom: ${DECORATION_OFFSET}; left: ${side.left}pt; justify-content: flex-end; min-height: calc(${bottom}cm - ${DECORATION_OFFSET}); margin: 0; }
+}
+${pageBackgroundCss(setup)}`;
+}
+
+const PAGE_SECTION = /<section\b[^>]*\bdata-page="[^"]*"[^>]*>[\s\S]*?<\/section>/g;
+const NUMBERED_DECORATION =
+  /<(header|footer)\b([^>]*\sdata-page-number="([^"]*)"[^>]*)>([\s\S]*?)<\/\1>/g;
+
+/**
+ * Sayfa numarasını sayfalara ayrılmış belgenin (PDF, DOCX) üst/alt bilgisine
+ * yazar. Tek parça UDF girdisinde sayfa yoktur, numara öznitelikte kalır.
+ */
+function writePageNumbers(html: string): string {
+  const total = (html.match(PAGE_SECTION) ?? []).length;
+  let page = 0;
+  return html.replace(PAGE_SECTION, (section) => {
+    page += 1;
+    return section.replace(
+      NUMBERED_DECORATION,
+      (whole, tag: 'header' | 'footer', attributes: string, value: string, content: string) => {
+        const view = pageNumberView(parsePageNumber(decodeEntities(value)), page, total);
+        if (!view) return whole;
+        const text = view.text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+        return `<${tag}${attributes}>${content}<div class="udf-page-number" style="${pageNumberCss(tag, view)}">${text}</div></${tag}>`;
+      },
+    );
+  });
+}
+
+function decodeEntities(value: string): string {
+  return value
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
 /**
  * Editöre özel CSS (iş belgesi sınıfları + A4 sayfa modeli).
  *
@@ -303,9 +389,15 @@ export function sanitizeEditorHtml(html: string): string {
  * gelir (`wrapA4Html` → `a4BaseCss`); burada yalnız editörün sayfa/iş-belgesi
  * sınıfları durur.
  */
-export function editorA4Css(margins: CmMargins): string {
+export function editorA4Css(margins: CmMargins, landscape = false): string {
   return [
-    `section[data-page] { display: flex; flex-direction: column; padding: 0; min-height: calc(29.7cm - ${margins.top + margins.bottom}cm); }`,
+    LIST_CSS,
+    // Yan yana boşluklar ekrandaki gibi kalır; satır sonundaki boşluk da yer
+    // kaplar (UYAP kelimeyi ardındaki boşlukla birlikte sığdırır).
+    'section[data-page] p, section[data-page] td, section[data-page] th { white-space: break-spaces; }',
+    PARAGRAPH_END_CSS,
+    `section[data-page] { display: flex; flex-direction: column; padding: 0; min-height: calc(${landscape ? 21 : 29.7}cm - ${margins.top + margins.bottom}cm); }`,
+    'section[data-page] { font-kerning: none; text-rendering: geometricPrecision; overflow-wrap: break-word; }',
     'section[data-page] header { margin-bottom: 10pt; }',
     'section[data-page] footer { margin-top: auto; }',
     '.title { margin-bottom: 18pt; font-size: 13pt; font-weight: bold; text-align: center; }',
@@ -340,6 +432,41 @@ export function editorA4Css(margins: CmMargins): string {
   ].join('\n');
 }
 
+/** Doğrulama satırı ve karekod her sayfanın kendi kâğıdına basılır. */
+function writeVerification(html: string, { verification, landscape }: PageSetup): string {
+  if (!verification?.webId && !verification?.code) return html;
+  const src = verificationImage(verification, { landscape });
+  const image =
+    `<img class="udf-verification" alt="" src="${src}" style="position:absolute;top:0;left:0;` +
+    `width:100%;height:calc(${landscape ? 21 : 29.7}cm - 1px);max-width:none">`;
+  return html.replace(PAGE_SECTION, (section) =>
+    section.replace(/<\/section>$/i, `${image}</section>`),
+  );
+}
+
+/** Yazı alanına sığmayan resim, editörde ve UYAP'ta olduğu gibi küçük basılır. */
+function fitImages(html: string, margins: CmMargins, landscape: boolean): string {
+  const side = uyapSideMargins(
+    cmToPt(margins.left),
+    cmToPt(margins.right),
+    landscape ? A4_HEIGHT_PT : A4_WIDTH_PT,
+  );
+  const area = {
+    width: (landscape ? A4_HEIGHT_PT : A4_WIDTH_PT) - side.left - side.right,
+    height: (landscape ? A4_WIDTH_PT : A4_HEIGHT_PT) - cmToPt(margins.top + margins.bottom),
+  };
+  return html.replace(/<img\b[^>]*>/gi, (tag) => {
+    const pt = (name: string): number =>
+      Number(new RegExp(`\\s${name}="([\\d.]+)"`, 'i').exec(tag)?.[1] ?? 0) * 0.75;
+    const size = { width: pt('width'), height: pt('height') };
+    if (!(size.width > 0 && size.height > 0)) return tag;
+    const fitted = fitImage(size, area);
+    if (fitted === size) return tag;
+    const css = `width:${fitted.width.toFixed(2)}pt;height:${fitted.height.toFixed(2)}pt`;
+    return tag.replace(/\sstyle="[^"]*"/i, '').replace(/^<img/i, `<img style="${css}"`);
+  });
+}
+
 /**
  * Editör gövdesini A4, Times New Roman tam HTML dokümanına sarar.
  *
@@ -357,5 +484,14 @@ export function wrapEditorHtml(
   margins: CmMargins = DEFAULT_A4_MARGINS,
   options: DocumentSpacingOptions = {},
 ): string {
-  return wrapA4Html(html, { margins, css: editorA4Css(margins), ...options });
+  const { setup } = takePageSetup(html);
+  return wrapA4Html(
+    writeVerification(fitImages(writePageNumbers(html), margins, setup.landscape), setup),
+    {
+      margins,
+      css: `${editorA4Css(margins, setup.landscape)}\n${sheetCss(margins, setup)}`,
+      landscape: setup.landscape,
+      ...options,
+    },
+  );
 }

@@ -119,7 +119,7 @@ describe('applyTabStopMarkers', () => {
 
     const xml = await documentOf(await applyTabStopMarkers(bytes));
     expect(xml).toContain('<w:tab w:val="left" w:pos="720"/>');
-    expect(xml).toContain('<w:tab w:val="right" w:pos="2100" w:leader="dot"/>');
+    expect(xml).toContain('<w:tab w:val="center" w:pos="2100" w:leader="dot"/>');
   });
 
   it('pPr yoksa paragraf özelliğini kurar', async () => {

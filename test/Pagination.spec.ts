@@ -98,8 +98,8 @@ describe('measureElement', () => {
       454,
     );
 
-    // 1 satır × (12 × 1.0) + 6 + 6
-    expect(Math.round(height)).toBe(24);
+    // 1 satır × 14 (UYAP, Times New Roman 12 punto) + 6 + 6
+    expect(Math.round(height)).toBe(26);
   });
 
   it('uzun metni birden çok satır sayar', () => {
@@ -114,15 +114,15 @@ describe('measureElement', () => {
       454,
     );
 
-    // 900 karakter / 75 kolon ≈ 12 satır × (12 × 2)
+    // 900 karakter / 75 kolon ≈ 12 satır × 28
     expect(Math.round(height)).toBeGreaterThan(200);
   });
 
   it('tablo yüksekliğini satırların toplamı olarak ölçer', () => {
     const height = measureElement(doc([]), tableWithRows(3), 454);
 
-    // her satır: 1 satır metin (12 × 1.0) + dolgu (4)
-    expect(Math.round(height)).toBe(48);
+    // her satır: 1 satır metin (14) + dolgu (4)
+    expect(Math.round(height)).toBe(54);
   });
 
   it('paragraf içindeki görsel yüksekliğini pt olarak ekler', () => {
@@ -137,8 +137,8 @@ describe('measureElement', () => {
       454,
     );
 
-    // 1 satır (12) + görsel 100pt = 112
-    expect(Math.round(height)).toBe(112);
+    // 1 satır (14) + görsel 100pt = 114
+    expect(Math.round(height)).toBe(114);
   });
 });
 

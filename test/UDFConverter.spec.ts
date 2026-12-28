@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import { UDFConverter } from '../src/core/UDFConverter';
+import { parseUdf, renderUdfHtml } from '../src/parsers/UDFParser';
 import { IFile, IFileSystem } from '../src/interfaces/IFileSystem';
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -186,8 +187,8 @@ describe('UDFConverter', () => {
     );
     const zip = await JSZip.loadAsync(await file.bytes());
     const xml = await zip.file('content.xml')!.async('string');
-    expect(xml).toContain('SpaceBefore="7.5"');
-    expect(xml).toContain('SpaceAfter="15"');
+    expect(xml).toContain('SpaceAbove="7.5"');
+    expect(xml).toContain('SpaceBelow="15"');
   });
 
   it('applies simple descendant selectors (.box p)', async () => {
@@ -208,7 +209,7 @@ describe('UDFConverter', () => {
     const zip = await JSZip.loadAsync(await file.bytes());
     const xml = await zip.file('content.xml')!.async('string');
     expect(xml).toContain('size="16"');
-    expect(xml).toContain('SpaceAfter="9"');
+    expect(xml).toContain('SpaceBelow="9"');
   });
 
   it('emits a dedicated blank-line paragraph for class="blank-line"', async () => {
@@ -243,10 +244,7 @@ describe('UDFConverter', () => {
   });
 
   it('emits a blank-line paragraph for <p>&nbsp;</p> (UYAP içe aktarma biçimi)', async () => {
-    const file = await converter.convert(
-      '<p>Bir</p><p>&nbsp;</p><p>İki</p>',
-      '/output/nbsp-p.udf',
-    );
+    const file = await converter.convert('<p>Bir</p><p>&nbsp;</p><p>İki</p>', '/output/nbsp-p.udf');
     const zip = await JSZip.loadAsync(await file.bytes());
     const xml = await zip.file('content.xml')!.async('string');
     const cdata = xml.match(/<content><!\[CDATA\[([\s\S]*?)\]\]><\/content>/)![1];
@@ -264,7 +262,7 @@ describe('UDFConverter', () => {
     );
     const zip = await JSZip.loadAsync(await file.bytes());
     const xml = await zip.file('content.xml')!.async('string');
-    expect(xml).toContain('SpaceAfter="12"');
+    expect(xml).toContain('SpaceBelow="12"');
   });
 
   it('unwraps @media blocks so their rules still apply', async () => {
@@ -397,5 +395,205 @@ describe('UDFConverter', () => {
     expect(offsets.length).toBeGreaterThan(1);
     expect(offsets).toEqual([...offsets].sort((a, b) => a - b));
     expect(offsets[0]).toBe(0);
+  });
+});
+
+// docs/UDF_EDITOR.md §21, AK1: editör maddeyi `<li><p>…</p></li>` olarak tutar.
+describe('liste yazma (editör biçimi)', () => {
+  const converter = new UDFConverter(new InMemoryFileSystem());
+
+  async function xmlOf(html: string): Promise<string> {
+    const file = await converter.convert(html, '/output/liste.udf');
+    return (await JSZip.loadAsync(await file.bytes())).file('content.xml')!.async('string');
+  }
+
+  /** Gövde paragrafları: öznitelikler + gösterdiği yazı. */
+  function paragraphsOf(xml: string): Array<{ text: string; attrs: Record<string, string> }> {
+    const content = xml.match(/<content><!\[CDATA\[([\s\S]*?)\]\]><\/content>/)![1];
+    return [...xml.matchAll(/<paragraph([^>]*)>([\s\S]*?)<\/paragraph>/g)].map((match) => ({
+      attrs: Object.fromEntries(
+        [...match[1].matchAll(/([\w-]+)="([^"]*)"/g)].map((item) => [item[1], item[2]]),
+      ),
+      text: [...match[2].matchAll(/startOffset="(\d+)" length="(\d+)"/g)]
+        .map((item) => content.slice(Number(item[1]), Number(item[1]) + Number(item[2])))
+        .join('')
+        .replace(/\n$/, ''),
+    }));
+  }
+
+  it('maddeli listenin işareti, düzeyi ve girintisi yazılır', async () => {
+    const items = paragraphsOf(
+      await xmlOf(
+        '<p>Giriş</p><ul data-bullet-type="BULLET_TYPE_SQUARE"><li><p>Bir</p></li><li><p>İki</p></li></ul>',
+      ),
+    );
+
+    expect(items.map((item) => item.text)).toEqual(['Giriş', 'Bir', 'İki']);
+    expect(items[0].attrs.Bulleted).toBeUndefined();
+    for (const { attrs } of items.slice(1)) {
+      expect(attrs).toMatchObject({
+        Bulleted: 'true',
+        BulletType: 'BULLET_TYPE_RECTANGLE',
+        ListLevel: '1',
+      });
+      expect(Number(attrs.LeftIndent)).toBe(25);
+    }
+    expect(items[1].attrs.ListId).toBe(items[2].attrs.ListId);
+  });
+
+  it('türü seçilmemiş listeler de UYAP işaretiyle yazılır', async () => {
+    const [bullet, numbered] = paragraphsOf(
+      await xmlOf('<ul><li><p>Madde</p></li></ul><ol><li><p>Numara</p></li></ol>'),
+    );
+
+    expect(bullet.attrs.Bulleted).toBe('true');
+    expect(bullet.attrs.BulletType).toMatch(/^BULLET_TYPE_/);
+    expect(numbered.attrs).toMatchObject({
+      Numbered: 'true',
+      NumberType: 'NUMBER_TYPE_NUMBER_DOT',
+    });
+    expect(numbered.attrs.ListId).not.toBe(bullet.attrs.ListId);
+  });
+
+  it('numaralı listenin türü ve başlangıç numarası yazılır', async () => {
+    const items = paragraphsOf(
+      await xmlOf(
+        '<ol data-number-type="NUMBER_TYPE_LATIN_SMALL_PARANTHESE" start="5"><li><p>Beş</p></li><li><p>Altı</p></li></ol>',
+      ),
+    );
+
+    expect(items[0].attrs).toMatchObject({
+      Numbered: 'true',
+      NumberType: 'NUMBER_TYPE_CHAR_SMALL_PARANTHESE',
+      NumberSetted: '4',
+    });
+    expect(items[1].attrs.ListId).toBe(items[0].attrs.ListId);
+  });
+
+  it('iç içe liste kendi türü ve düzeyiyle yazılır, girinti düzeyle artar', async () => {
+    const items = paragraphsOf(
+      await xmlOf(
+        '<ol data-number-type="NUMBER_TYPE_NUMBER_DOT"><li><p>Üst</p>' +
+          '<ul data-bullet-type="BULLET_TYPE_ARROW"><li><p>Alt</p></li></ul></li><li><p>Sonraki</p></li></ol>',
+      ),
+    );
+
+    expect(items.map((item) => item.text)).toEqual(['Üst', 'Alt', 'Sonraki']);
+    expect(items.map((item) => item.attrs.ListLevel)).toEqual(['1', '2', '1']);
+    expect(items.map((item) => Number(item.attrs.LeftIndent))).toEqual([25, 50, 25]);
+    expect(items[1].attrs).toMatchObject({ Bulleted: 'true', BulletType: 'BULLET_TYPE_ARROW' });
+    expect(items[1].attrs.Numbered).toBeUndefined();
+    expect(items[2].attrs.ListId).toBe(items[0].attrs.ListId);
+  });
+
+  // UYAP 5.4.20'de denendi: tanımadığı türde işareti hiç göstermiyor.
+  it.each([
+    ['ul', 'bullet', 'BULLET_TYPE_CIRCLE', 'BULLET_TYPE_ELLIPSE'],
+    ['ul', 'bullet', 'BULLET_TYPE_SQUARE_HOLLOW', 'BULLET_TYPE_RECTANGLE_D'],
+    ['ul', 'bullet', 'BULLET_TYPE_TRIANGLE_RIGHT', 'BULLET_TYPE_TRIANGLE'],
+    ['ol', 'number', 'NUMBER_TYPE_NUMBER_DASH', 'NUMBER_TYPE_NUMBER_TRE'],
+    ['ol', 'number', 'NUMBER_TYPE_LATIN_BIG_DOT', 'NUMBER_TYPE_CHAR_BIG_DOT'],
+  ])('%s: eski %s adı UYAP adıyla yazılır (%s)', async (tag, kind, old, uyap) => {
+    const xml = await xmlOf(`<${tag} data-${kind}-type="${old}"><li><p>a</p></li></${tag}>`);
+
+    expect(xml).toContain(`Type="${uyap}"`);
+    expect(xml).not.toContain(old);
+  });
+
+  it('maddenin kendi hizası ve yazı biçimi kalır', async () => {
+    const xml = await xmlOf(
+      '<ul><li><p style="text-align:justify">Düz <span style="font-weight:bold">kalın</span></p></li></ul>',
+    );
+    const [item] = paragraphsOf(xml);
+
+    expect(item.text).toBe('Düz kalın');
+    expect(item.attrs).toMatchObject({ Bulleted: 'true', Alignment: '3' });
+    expect(xml).toContain('bold="true"');
+  });
+});
+
+// docs/UDF_EDITOR.md §21, AK6: UYAP boş `<page-break/>`i yok sayar.
+describe('sayfa kesmesi yazma', () => {
+  it('kesme, içinde satır sonu taşıyan bir paragrafla yazılır', async () => {
+    const file = await new UDFConverter(new InMemoryFileSystem()).convert(
+      '<p>bir</p><div data-page-break="true" style="page-break-before: always;"></div><p>iki</p>',
+      '/output/kesme.udf',
+    );
+    const xml = await (
+      await JSZip.loadAsync(await file.bytes())
+    )
+      .file('content.xml')!
+      .async('string');
+    const inner = xml.match(
+      /<page-break>\s*<paragraph[^>]*>\s*<content([^>]*)\/>\s*<\/paragraph>\s*<\/page-break>/,
+    );
+
+    expect(inner).not.toBeNull();
+    const start = Number(inner![1].match(/startOffset="(\d+)"/)![1]);
+    expect(inner![1]).toContain('length="1"');
+    const content = xml.match(/<content><!\[CDATA\[([\s\S]*?)\]\]><\/content>/)![1];
+    expect(content[start]).toBe('\n');
+    expect(content.indexOf('bir')).toBeLessThan(start);
+    expect(content.indexOf('iki')).toBeGreaterThan(start);
+  });
+});
+
+// docs/UDF_EDITOR.md §21, AK4 ve AK7: gerçek belgelerin UYAP denemesinde çıktı.
+describe('boşluk ve sekme parçaları', () => {
+  async function textOf(html: string): Promise<{ text: string; paragraphs: number }> {
+    const file = await new UDFConverter(new InMemoryFileSystem()).convert(html, '/output/b.udf');
+    const xml = await (
+      await JSZip.loadAsync(await file.bytes())
+    )
+      .file('content.xml')!
+      .async('string');
+    return {
+      text: xml.match(/<content><!\[CDATA\[([\s\S]*?)\]\]><\/content>/)![1],
+      paragraphs: (xml.match(/<paragraph[ >]/g) ?? []).length,
+    };
+  }
+
+  it('iki biçimin arasındaki ve satırın ucundaki boşluk kalır', async () => {
+    const { text } = await textOf(
+      '<p><em>Ada</em><strong> </strong><em>Nezdinde</em><span>  </span></p>',
+    );
+    expect(text).toContain('Ada Nezdinde  \n');
+  });
+
+  it('yalnız sekme taşıyan satır önceki paragrafa eklenmez', async () => {
+    const { text, paragraphs } = await textOf('<p>bir</p><p>\t\t</p><p>iki</p>');
+    expect(text).toContain('bir\n\t\t\niki');
+    expect(paragraphs).toBe(3);
+  });
+
+  it('sekme, satır sonu ve boş satır yazının puntosunu taşır; satır UYAP’ta yükselmez', async () => {
+    const file = await new UDFConverter(new InMemoryFileSystem()).convert(
+      '<p><span style="font-size:11pt">Ad\t: Ayşe</span></p><p style="font-size:11pt">&nbsp;</p>',
+      '/output/p.udf',
+    );
+    const xml = await (
+      await JSZip.loadAsync(await file.bytes())
+    )
+      .file('content.xml')!
+      .async('string');
+    const body = xml.slice(xml.indexOf('<elements'), xml.indexOf('</elements>'));
+    expect(body).toMatch(/<tab [^>]*size="11"/);
+    expect(body).not.toMatch(/size="12"/);
+
+    const html = renderUdfHtml(await parseUdf(await file.bytes()));
+    expect(html).toMatch(/<p style="[^"]*font-size:11pt">&nbsp;<\/p>/);
+  });
+
+  it('boş üst bilgi de yazılır; UYAP gövdeyi onun altından başlatır', async () => {
+    const file = await new UDFConverter(new InMemoryFileSystem()).convert(
+      '<header><p></p></header><p>gövde</p>',
+      '/output/b.udf',
+    );
+    const xml = await (
+      await JSZip.loadAsync(await file.bytes())
+    )
+      .file('content.xml')!
+      .async('string');
+    expect(xml).toMatch(/<header>\s*<paragraph[\s\S]*<\/header>/);
   });
 });

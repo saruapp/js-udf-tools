@@ -14,8 +14,14 @@ import {
 } from '../models/UDFElements';
 import { ContentBuildResult, TextPiece } from './ContentBuilder';
 import { StylesBuilder } from './StylesBuilder';
-import { CM_TO_PT } from '../formats/margins';
+import { A4_WIDTH_PT, CM_TO_PT } from '../formats/margins';
 import { imageDataOf } from '../utils/image-source';
+import { isPageBreakElement } from '../utils/domUtils';
+import { shiftTabStops } from '../parsers/tab-stops';
+import { LIST_INDENT_PT } from '../utils/list-types';
+import { fitImage } from '../utils/image-fit';
+import { CELL_INDENT_PT, columnWeights } from '../utils/table-grid';
+import { parsePageNumber } from '../utils/page-number';
 
 export class ElementsBuilder {
   private stylesBuilder: StylesBuilder;
@@ -24,8 +30,10 @@ export class ElementsBuilder {
   private blockElements: HTMLElement[] = [];
   private blockTextPieces: Map<HTMLElement, TextPiece[]> = new Map();
   private listIdCounter = 0;
+  private listMeta = new Map<HTMLElement, ReturnType<ElementsBuilder['getListMeta']>>();
+  private breakOffsets: Map<HTMLElement, number> = new Map();
   /** Tablo sütun genişlikleri için sayfa içerik genişliği (A4 eksi sol/sağ marj, pt). */
-  private contentWidthPt = 21 * CM_TO_PT;
+  private contentWidthPt = A4_WIDTH_PT;
 
   constructor(stylesBuilder: StylesBuilder) {
     this.stylesBuilder = stylesBuilder;
@@ -43,13 +51,19 @@ export class ElementsBuilder {
     contentResult: ContentBuildResult,
     computedStyles: Map<HTMLElement, Record<string, string>>,
     margins: { left?: number; right?: number } = {},
+    pageWidthPt = A4_WIDTH_PT,
   ): UDFElement[] {
     this.computedStyles = computedStyles;
-    this.contentWidthPt = Math.max(1, 21 * CM_TO_PT - (margins.left ?? 0) - (margins.right ?? 0));
+    // UYAP yazı alanının enini yukarı yuvarlar; tablo ve resim bu ene yayılır.
+    this.contentWidthPt = Math.max(
+      1,
+      Math.ceil(pageWidthPt - (margins.left ?? 0) - (margins.right ?? 0)),
+    );
     const elements: UDFElement[] = [];
     const { blockElements, blockTextPieces } = contentResult;
     this.blockElements = blockElements;
     this.blockTextPieces = blockTextPieces;
+    this.breakOffsets = contentResult.breakOffsets;
 
     for (const pieces of contentResult.blockTextPieces.values()) {
       this.allPieces.push(...pieces);
@@ -74,7 +88,8 @@ export class ElementsBuilder {
       if (this.isInsideDecoration(block)) return false;
 
       // ⭐ ÖZEL ELEMENTLER (her zaman tut)
-      if (tag === 'table') return true;
+      // Hücredeki tablo o hücrenin içeriğidir (`createTable`).
+      if (tag === 'table') return !this.isInsideTable(block);
       // Tablo içindeki img'ler createTable tarafından ele alınır
       if (tag === 'img') return !this.isInsideTable(block);
 
@@ -96,7 +111,15 @@ export class ElementsBuilder {
       // `page-break-before: always` → gerçek <page-break/>; metin varsa
       // ardından normal blok olarak devam eder.
       if (this.isPageBreak(block)) {
-        elements.push({ type: 'page-break' });
+        const startOffset = this.breakOffsets.get(block);
+        if (startOffset !== undefined) {
+          elements.push({
+            type: 'page-break',
+            paragraphs: [
+              { type: 'paragraph', alignment: 3, contents: [{ startOffset, length: 1 }] },
+            ],
+          });
+        }
         if (pieces.length === 0) continue;
       }
 
@@ -114,27 +137,131 @@ export class ElementsBuilder {
       }
       // Paragraf, başlık, liste maddesi, çıplak resim ve diğer bloklar
       else if (pieces.length > 0) {
-        elements.push(this.createTextBlock(block, pieces));
+        elements.push(...this.createTextBlocks(block, pieces));
       }
     }
 
-    return elements;
+    return this.decorationsAtEnds(elements);
+  }
+
+  /**
+   * Üst bilgiyi belgenin başına, alt bilgiyi sonuna alır.
+   *
+   * UYAP bunları her sayfada yineler; araya yazılanı ise yerinde boş bir satır
+   * olarak gösterir.
+   */
+  private decorationsAtEnds(elements: UDFElement[]): UDFElement[] {
+    const headers = elements.filter((element) => element.type === 'header');
+    const footers = elements.filter((element) => element.type === 'footer');
+    if (headers.length + footers.length === 0) return elements;
+    const body = elements.filter(
+      (element) => element.type !== 'header' && element.type !== 'footer',
+    );
+    return [...headers, ...body, ...footers];
+  }
+
+  /**
+   * Metin taşıyan blok → paragraflar.
+   *
+   * UYAP paragrafın içindeki satır sonunu göstermez, iki yanındaki kelimeleri
+   * bitiştirir. Bu yüzden `<br>` ile ayrılan her satır ayrı paragraf yazılır;
+   * paragraf boşluğu ilk satırın üstünde ve son satırın altında kalır.
+   */
+  private createTextBlocks(block: HTMLElement, pieces: TextPiece[]): UDFParagraph[] {
+    const lines: TextPiece[][] = [[]];
+    pieces.forEach((piece, index) => {
+      lines[lines.length - 1].push(piece);
+      // Bloğun sonundaki `<br>` tarayıcıda da yeni satır açmaz.
+      if (piece.isBreak && index < pieces.length - 2) lines.push([]);
+    });
+    const last = lines.length - 1;
+    return lines.map((line, index) => {
+      const paragraph = this.createTextBlock(block, line, index > 0);
+      if (index > 0) {
+        paragraph.leftIndent = (paragraph.leftIndent ?? 0) + (paragraph.hanging ?? 0);
+        paragraph.firstLineIndent = 0;
+        paragraph.hanging = undefined;
+        paragraph.spaceBefore = 0;
+      }
+      if (index < last) paragraph.spaceAfter = 0;
+      return paragraph;
+    });
   }
 
   /** Metin taşıyan blok → paragraf (liste maddesi ve çıplak resim dahil). */
-  private createTextBlock(block: HTMLElement, pieces: TextPiece[]): UDFParagraph {
+  private createTextBlock(
+    block: HTMLElement,
+    pieces: TextPiece[],
+    isContinuation = false,
+  ): UDFParagraph {
     const tag = block.tagName?.toLowerCase();
     if (tag === 'img') return this.createImageParagraph(block, pieces);
-    if (tag !== 'li') return this.createParagraph(block, pieces);
+    const item = this.listItemOf(block);
+    const list = item?.parentNode;
+    const listTag = list?.tagName?.toLowerCase();
+    if (!item || !list || (listTag !== 'ul' && listTag !== 'ol')) {
+      return this.createParagraph(block, pieces);
+    }
 
-    const parent = block.parentNode as HTMLElement | null;
-    const parentTag = parent?.tagName?.toLowerCase();
-    return this.createParagraph(block, pieces, {
-      bulleted: parentTag === 'ul',
-      numbered: parentTag === 'ol',
-      listLevel: this.getListLevel(block),
-      ...(parent ? this.getListMeta(parent) : {}),
+    const listLevel = this.getListLevel(item);
+    const paragraph = this.createParagraph(block, pieces, {
+      // İşaret maddenin ilk paragrafındadır; sonrakiler aynı girintide sürer.
+      ...(!isContinuation && this.isFirstBlockOf(block, item)
+        ? {
+            bulleted: listTag === 'ul',
+            numbered: listTag === 'ol',
+            listLevel,
+            ...this.listMetaOf(list),
+          }
+        : {}),
     });
+    // Liste girintisi düzeyden gelir. Maddenin kendi `margin-left`'i buna eklenir;
+    // hesaplanmış stil üst listeninkini de taşıdığı için bildirimden okunur.
+    paragraph.leftIndent =
+      listLevel * LIST_INDENT_PT +
+      this.ownLeftMargin(item) +
+      (block === item ? 0 : this.ownLeftMargin(block));
+    return paragraph;
+  }
+
+  /** Bloğun ait olduğu liste maddesi; arada tablo varsa liste sayılmaz. */
+  private listItemOf(block: HTMLElement): HTMLElement | null {
+    let current: HTMLElement | null = block;
+    while (current) {
+      const tag = current.tagName?.toLowerCase();
+      if (tag === 'li') return current;
+      if (tag === 'table' || tag === 'td' || tag === 'th') return null;
+      current = current.parentNode;
+    }
+    return null;
+  }
+
+  private isFirstBlockOf(block: HTMLElement, item: HTMLElement): boolean {
+    return (
+      this.blockElements.find(
+        (other) =>
+          (this.blockTextPieces.get(other)?.length ?? 0) > 0 && this.listItemOf(other) === item,
+      ) === block
+    );
+  }
+
+  /** Satır içi `margin-left` (pt); eksi değer de olabilir. */
+  private ownLeftMargin(el: HTMLElement): number {
+    const declared = /(?:^|;)\s*margin-left\s*:\s*(-?)([^;]+)/i.exec(
+      el.getAttribute('style') ?? '',
+    );
+    if (!declared) return 0;
+    return (declared[1] ? -1 : 1) * this.getIndent(declared[2].trim());
+  }
+
+  /** Listenin bütün maddeleri aynı tür ve kimliği taşır. */
+  private listMetaOf(list: HTMLElement): ReturnType<ElementsBuilder['getListMeta']> {
+    let meta = this.listMeta.get(list);
+    if (!meta) {
+      meta = this.getListMeta(list);
+      this.listMeta.set(list, meta);
+    }
+    return meta;
   }
 
   /**
@@ -149,7 +276,7 @@ export class ElementsBuilder {
       if (block !== container && block.tagName?.toLowerCase() === 'table') {
         blocks.push(this.createTable(block));
       } else if (pieces.length > 0) {
-        blocks.push(this.createTextBlock(block, pieces));
+        blocks.push(...this.createTextBlocks(block, pieces));
       }
     }
     return blocks;
@@ -167,49 +294,7 @@ export class ElementsBuilder {
   }
 
   private isPageBreak(el: HTMLElement): boolean {
-    const styles = this.computedStyles.get(el) || {};
-    return styles['page-break-before'] === 'always';
-  }
-
-  /**
-   * Liste elemanlarını işler
-   */
-  private processList(
-    block: HTMLElement,
-    pieces: TextPiece[],
-    tag: string,
-    elements: UDFElement[],
-  ): void {
-    const meta = this.getListMeta(block);
-    const listItems = block.querySelectorAll('li');
-    for (const li of listItems) {
-      const liPieces = this.getPiecesForElement(li, pieces);
-      elements.push(
-        this.createParagraph(li, liPieces, {
-          bulleted: tag === 'ul',
-          numbered: tag === 'ol',
-          listLevel: this.getListLevel(block),
-          ...meta,
-        }),
-      );
-    }
-  }
-
-  /**
-   * Bir elementin altındaki text parçalarını filtreler.
-   */
-  // ElementsBuilder.ts
-  private getPiecesForElement(el: HTMLElement, allPieces: TextPiece[]): TextPiece[] {
-    // ⭐ ownerElement'ı kullanarak filtrele
-    return allPieces.filter((piece) => {
-      // piece.ownerElement, bu elementin alt ağacında mı?
-      let current = piece.ownerElement;
-      while (current) {
-        if (current === el) return true;
-        current = current.parentNode;
-      }
-      return false;
-    });
+    return isPageBreakElement(el, this.computedStyles);
   }
 
   /**
@@ -232,7 +317,7 @@ export class ElementsBuilder {
     const alignment = this.getAlignment(styles['text-align']);
     const leftIndent = this.getIndent(styles['margin-left']);
     const rightIndent = this.getIndent(styles['margin-right']);
-    const firstLineIndent = this.getIndent(styles['text-indent']);
+    const firstLineIndent = this.getTextIndent(styles['text-indent']);
     const spaceBefore = this.getSpacing(styles['margin-top']);
     const spaceAfter = this.getSpacing(styles['margin-bottom']);
     const lineSpacing = this.getLineSpacing(styles['line-height']);
@@ -257,16 +342,22 @@ export class ElementsBuilder {
         subscript: vertical === 'sub' ? true : undefined,
         superscript: vertical === 'super' ? true : undefined,
         foreground: this.getColorInt(pieceStyles['color']),
-        background: this.getColorInt(pieceStyles['background-color']),
+        background: this.getHighlight(p.element, el),
       };
     });
+    this.matchNeighbourFont(pieces, contents);
+
+    const isListItem = this.listItemOf(el) !== null;
+    const indent = isListItem
+      ? { leftIndent, firstLineIndent }
+      : this.splitHangingIndent(leftIndent, firstLineIndent);
+    const tabStops = this.getTabStops(el.getAttribute('data-tab-stops') || styles['tab-stops']);
 
     return {
       type: 'paragraph',
       alignment,
-      leftIndent,
+      ...indent,
       rightIndent,
-      firstLineIndent,
       spaceBefore,
       spaceAfter,
       lineSpacing,
@@ -277,24 +368,76 @@ export class ElementsBuilder {
       listId: options?.listId,
       numberSetted: options?.numberSetted,
       listLevel: options?.listLevel,
-      tabStops: this.getTabStops(styles['tab-stops']),
+      // Durak HTML'de metin alanından, UYAP'ta paragrafın girintisinden ölçülür.
+      tabStops:
+        tabStops && !isListItem ? shiftTabStops(tabStops, -(indent.leftIndent ?? 0)) : tabStops,
       contents,
     };
   }
 
   /**
+   * Geri çekilmiş ilk satır (`text-indent` eksi) UYAP'ın asılı girintisidir:
+   * `LeftIndent` ilk satırın yeri, `Hanging` devam satırlarının farkı. İlk satır
+   * kenar boşluğuna taşıyorsa UYAP bunu yalnız `FirstLineIndent` ile gösterir.
+   */
+  private splitHangingIndent(
+    marginLeft: number,
+    textIndent: number,
+  ): Pick<UDFParagraph, 'leftIndent' | 'firstLineIndent' | 'hanging'> {
+    const first = Math.round((marginLeft + textIndent) * 1e4) / 1e4;
+    if (textIndent >= 0 || first < 0) {
+      return { leftIndent: marginLeft, firstLineIndent: textIndent };
+    }
+    return { leftIndent: first, firstLineIndent: 0, hanging: -textIndent };
+  }
+
+  /** `text-indent`; asılı girintide eksidir. */
+  private getTextIndent(value?: string): number {
+    const text = value?.trim();
+    return text?.startsWith('-') ? -this.getIndent(text.slice(1)) : this.getIndent(text);
+  }
+
+  /**
+   * Sekme ile paragraf sonu yanındaki yazının yazı tipini ve boyunu alır: UYAP
+   * satırı içindeki en büyük karaktere göre açar, 12 puntoluk sekme 11 puntoluk
+   * satırı yükseltir. Yazısı olmayan paragrafta ikisi de paragrafın kendi boyudur.
+   */
+  private matchNeighbourFont(pieces: TextPiece[], contents: UDFContentReference[]): void {
+    const isText = (index: number) =>
+      !pieces[index].isTab && !pieces[index].image && pieces[index].text !== '\n';
+    let font = contents.find((_, index) => isText(index)) ?? contents[contents.length - 1];
+    contents.forEach((content, index) => {
+      if (isText(index)) font = content;
+      // Belgenin varsayılan yazısı sekmede ayrıca yazılmaz.
+      else if (pieces[index].isTab && font?.size === 12 && font.family === 'Times New Roman')
+        return;
+      else if (font && (pieces[index].isTab || index === contents.length - 1)) {
+        content.family = font.family;
+        content.size = font.size;
+      }
+    });
+  }
+
+  /**
    * CSS `tab-stops` değerini UDF `TabSet` biçimine çevirir.
-   * `105pt` → `105.0:0:0`; `36pt 105pt` → `36.0:0:0,105.0:0:0`
+   * `105pt` → `105.0:0:0`; `36pt 105pt` → `36.0:0:0,105.0:0:0`. Birimsiz sayı
+   * pt'dir; `69.0:2:0` üçlüsünün hizası ve dolgusu değişmez.
    */
   private getTabStops(value?: string): string | undefined {
     if (!value) return undefined;
     const stops = value
       .split(/[\s,]+/)
-      .map((token) => this.getIndent(token))
-      .filter((pt) => pt > 0)
-      .sort((a, b) => a - b);
-    if (stops.length === 0) return undefined;
-    return stops.map((pt) => `${pt.toFixed(1)}:0:0`).join(',');
+      .map((token) => {
+        const triple = /^(\d+(?:\.\d+)?):(\d+)(?::(\d+))?$/.exec(token);
+        if (triple) {
+          return { pt: parseFloat(triple[1]), text: `${triple[1]}:${triple[2]}:${triple[3] ?? 0}` };
+        }
+        const pt = this.getIndent(/^[\d.]+$/.test(token) ? `${token}pt` : token);
+        return { pt, text: `${pt.toFixed(1)}:0:0` };
+      })
+      .filter((stop) => stop.pt > 0)
+      .sort((a, b) => a.pt - b.pt);
+    return stops.length > 0 ? stops.map((stop) => stop.text).join(',') : undefined;
   }
 
   /**
@@ -305,13 +448,34 @@ export class ElementsBuilder {
    */
   private createTable(el: HTMLElement): UDFTable {
     const rows: UDFRow[] = [];
-    const tableRows = el.querySelectorAll('tr');
+    const tableRows = this.ownDescendants(el, 'tr');
+    const columnCount = this.getColumnCount(el);
+    const columnSpans = this.getColumnSpans(el, columnCount);
+    const weights = columnSpans.split(',').map(Number);
+    const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+    const outerWidth = this.contentWidthPt;
+    const bordered = this.hasCellLines(el);
+    // Birleşik hücre varsa UYAP her satıra kendi ağırlıklarını yazar.
+    const merged = tableRows.some(
+      (row) => this.ownDescendants(row, 'td, th').length !== columnCount,
+    );
 
     for (const rowEl of tableRows) {
       const cells: UDFCell[] = [];
-      const cellEls = rowEl.querySelectorAll('td, th');
+      const cellEls = this.ownDescendants(rowEl, 'td, th');
+      const spans: number[] = [];
+      let column = 0;
 
       for (const cellEl of cellEls) {
+        // Hücredeki tablo sayfanın değil hücrenin enine yayılır.
+        const span = this.colspanOf(cellEl);
+        const weight = weights.slice(column, column + span).reduce((sum, w) => sum + w, 0);
+        const width = (outerWidth * weight) / totalWeight;
+        const indent = this.cellIndent(cellEl, bordered);
+        this.contentWidthPt = width ? Math.max(1, width - indent.left - indent.right) : outerWidth;
+        spans.push(weight);
+        column += span;
+
         const cellPieces = this.allPieces.filter((p) => {
           let current = p.ownerElement;
           while (current) {
@@ -321,25 +485,17 @@ export class ElementsBuilder {
           return false;
         });
 
-        const paragraphs: UDFParagraph[] = [];
-        const ownParagraphs = this.createContainerBlocks(cellEl).filter(
+        // Hücredeki her satır kendi hizası ve biçimiyle ayrı paragraftır. UYAP boş
+        // hücrede de en az bir paragraf bekler (<cell/> olmasın).
+        const blocks = this.createContainerBlocks(cellEl);
+        if (blocks.length === 0) blocks.push(this.createParagraph(cellEl, cellPieces));
+        const paragraphs = blocks.filter(
           (block): block is UDFParagraph => block.type === 'paragraph',
         );
-        const cellAlignment = this.getAlignment(this.computedStyles.get(cellEl)?.['text-align']);
-        if (
-          cellPieces.some((piece) => piece.image) ||
-          ownParagraphs.some((paragraph) => paragraph.alignment !== cellAlignment)
-        ) {
-          // Resimli ya da kendi hizası olan paragraflar birleştirilmez; resim
-          // yerini, yazı hizasını korur.
-          paragraphs.push(...ownParagraphs);
-        } else if (cellPieces.length > 0) {
-          paragraphs.push(this.createParagraph(cellEl, cellPieces));
-        }
 
-        // UYAP boş hücrede de en az bir paragraf bekler (<cell/> olmasın).
-        if (paragraphs.length === 0) {
-          paragraphs.push(this.createParagraph(cellEl, []));
+        for (const paragraph of paragraphs) {
+          if (indent.left) paragraph.leftIndent = (paragraph.leftIndent ?? 0) + indent.left;
+          if (indent.right) paragraph.rightIndent = (paragraph.rightIndent ?? 0) + indent.right;
         }
 
         const cellStyles = this.computedStyles.get(cellEl) || {};
@@ -351,22 +507,20 @@ export class ElementsBuilder {
           rowspan: rowspan && parseInt(rowspan) > 1 ? parseInt(rowspan) : undefined,
           fillColor: this.getColorInt(cellStyles['background-color']),
           paragraphs,
+          ...(blocks.length > paragraphs.length ? { blocks } : {}),
         });
       }
-      rows.push({ cells });
+      rows.push({ cells, ...(merged ? { columnSpans: spans.join(',') } : {}) });
     }
+    this.contentWidthPt = outerWidth;
 
-    // Tablo genel stillerini al
     const tableStyles = this.computedStyles.get(el) || {};
-    const columnCount = this.getColumnCount(el);
 
     return {
       type: 'table',
       columnCount,
-      columnSpans: this.getColumnSpans(el, columnCount),
-      border: /^\s*(none|0)\b/.test(tableStyles['border'] ?? tableStyles['border-style'] ?? '')
-        ? 'borderNone'
-        : tableStyles['border'] || 'borderCell',
+      columnSpans,
+      border: bordered ? 'borderCell' : 'borderNone',
       alignment: this.getAlignment(tableStyles['text-align']),
       rows,
     };
@@ -418,12 +572,21 @@ export class ElementsBuilder {
     };
     const alt = el.getAttribute('alt') || '';
     const styles = this.computedStyles.get(el) || {};
+    let width = pxToPt(widthAttr);
+    let height = pxToPt(heightAttr);
+    // UYAP hücreden geniş resmi yandaki hücrelerin üstüne taşırır.
+    if (width && height && el.closest('td, th')) {
+      const cell = { width: this.contentWidthPt, height: Number.POSITIVE_INFINITY };
+      const fitted = fitImage({ width, height }, cell);
+      width = Math.round(fitted.width * 100) / 100;
+      height = Math.round(fitted.height * 100) / 100;
+    }
 
     return {
       type: 'image',
       imageData,
-      width: pxToPt(widthAttr),
-      height: pxToPt(heightAttr),
+      width,
+      height,
       family: 'Times New Roman',
       size: 10,
       alignment: this.getAlignment(styles['text-align']),
@@ -442,20 +605,29 @@ export class ElementsBuilder {
       type: 'header',
       background: this.getColorInt(styles['background-color']),
       foreground: this.getColorInt(styles['color']),
+      ...this.pageNumberOf(el),
       ...this.createDecorationContent(el),
     };
+  }
+
+  private pageNumberOf(el: HTMLElement): Pick<UDFHeader, 'pageNumber'> {
+    const pageNumber = parsePageNumber(el.getAttribute('data-page-number'));
+    return pageNumber ? { pageNumber } : {};
   }
 
   /** Footer oluşturur (içerik `createHeader` ile aynı yoldan toplanır). */
   private createFooter(el: HTMLElement): UDFFooter {
     const styles = this.computedStyles.get(el) || {};
-    const pageNumberSpec = el.getAttribute('data-page-number-spec')?.trim();
+    const { pageNumber } = this.pageNumberOf(el);
+    const pageNumberSpec =
+      pageNumber?.['pageNumber-spec'] ?? el.getAttribute('data-page-number-spec')?.trim();
 
     return {
       type: 'footer',
       background: this.getColorInt(styles['background-color']),
       foreground: this.getColorInt(styles['color']),
       ...(pageNumberSpec ? { pageNumberSpec } : {}),
+      ...(pageNumber ? { pageNumber } : {}),
       ...this.createDecorationContent(el),
     };
   }
@@ -501,10 +673,13 @@ export class ElementsBuilder {
    */
   private getIndent(value?: string): number {
     if (!value) return 0;
-    const match = value.match(/^(\d+(?:\.\d+)?)(px|pt|em|rem)?$/);
+    const match = value.match(/^(\d*\.?\d+)(px|pt|cm|mm|in|em|rem)?$/);
     if (match) {
       const num = parseFloat(match[1]);
       const unit = match[2];
+      if (unit === 'cm') return Math.round(num * CM_TO_PT * 100) / 100;
+      if (unit === 'mm') return Math.round(num * CM_TO_PT * 10) / 100;
+      if (unit === 'in') return num * 72;
       if (unit === 'px') return num * 0.75;
       if (unit === 'pt') return num;
       if (unit === 'em' || unit === 'rem') return num * 12;
@@ -558,9 +733,13 @@ export class ElementsBuilder {
     const declared =
       list.getAttribute('data-bullet-type') ?? list.getAttribute('data-number-type') ?? '';
     const bulletType =
-      tag === 'ul' ? declared || this.bulletTypeFor(styles['list-style-type']) : undefined;
+      tag === 'ul'
+        ? declared || this.bulletTypeFor(styles['list-style-type']) || 'BULLET_TYPE_ELLIPSE'
+        : undefined;
     const numberType =
-      tag === 'ol' ? declared || this.numberTypeFor(styles['list-style-type']) : undefined;
+      tag === 'ol'
+        ? declared || this.numberTypeFor(styles['list-style-type']) || 'NUMBER_TYPE_NUMBER_DOT'
+        : undefined;
     const explicitId = Number(list.getAttribute('data-list-id'));
     const listId = Number.isFinite(explicitId) && explicitId > 0 ? explicitId : this.nextListId();
     const start = Number(list.getAttribute('start'));
@@ -577,20 +756,20 @@ export class ElementsBuilder {
   private bulletTypeFor(value?: string): string | undefined {
     switch (value) {
       case 'square':
-        return 'BULLET_TYPE_SQUARE';
+        return 'BULLET_TYPE_RECTANGLE';
       case 'circle':
       case 'disc':
-        return 'BULLET_TYPE_CIRCLE';
+        return 'BULLET_TYPE_ELLIPSE';
       case 'diamond':
         return 'BULLET_TYPE_DIAMOND';
       case 'arrow':
         return 'BULLET_TYPE_ARROW';
       case 'triangle':
-        return 'BULLET_TYPE_TRIANGLE_RIGHT';
+        return 'BULLET_TYPE_TRIANGLE';
       case 'none':
         return undefined;
       default:
-        return value ? 'BULLET_TYPE_CIRCLE' : undefined;
+        return value ? 'BULLET_TYPE_ELLIPSE' : undefined;
     }
   }
 
@@ -601,9 +780,9 @@ export class ElementsBuilder {
       case 'lower-roman':
         return 'NUMBER_TYPE_ROMAN_SMALL_DOT';
       case 'upper-alpha':
-        return 'NUMBER_TYPE_LATIN_BIG_DOT';
+        return 'NUMBER_TYPE_CHAR_BIG_DOT';
       case 'lower-alpha':
-        return 'NUMBER_TYPE_LATIN_SMALL_DOT';
+        return 'NUMBER_TYPE_CHAR_SMALL_DOT';
       case 'decimal':
         return 'NUMBER_TYPE_NUMBER_DOT';
       default:
@@ -625,6 +804,19 @@ export class ElementsBuilder {
       parent = parent.parentNode;
     }
     return level;
+  }
+
+  /**
+   * Yazının vurgu rengi. Hücrenin ya da kapsayıcının zemini vurgu değildir;
+   * hesaplanmış stil onu da taşıdığı için kapsayıcınınkiyle aynıysa atlanır.
+   */
+  private getHighlight(el: HTMLElement, block: HTMLElement): number | undefined {
+    const own = this.computedStyles.get(el)?.['background-color'];
+    if (!own) return undefined;
+    const tag = block.tagName?.toLowerCase();
+    const container = tag === 'td' || tag === 'th' ? block : block.parentNode;
+    if (own === this.computedStyles.get(container)?.['background-color']) return undefined;
+    return this.getColorInt(own);
   }
 
   /**
@@ -706,10 +898,55 @@ export class ElementsBuilder {
   /**
    * Tablodaki sütun sayısını hesaplar
    */
+  /** Tablonun ya da satırın kendi öğeleri; hücredeki tablonunkiler sayılmaz. */
+  private ownDescendants(container: HTMLElement, selector: string): HTMLElement[] {
+    const tableOf = (el: HTMLElement | null): HTMLElement | null => el?.closest?.('table') ?? null;
+    const own = tableOf(container);
+    return container.querySelectorAll(selector).filter((el) => tableOf(el.parentNode) === own);
+  }
+
+  /** Tablonun ortak sütun sayısı: en geniş satırdaki hücre genişlemelerinin toplamı. */
   private getColumnCount(tableEl: HTMLElement): number {
-    const firstRow = tableEl.querySelector('tr');
-    if (!firstRow) return 1;
-    return firstRow.querySelectorAll('td, th').length;
+    const counts = this.ownDescendants(tableEl, 'tr').map((row) =>
+      this.ownDescendants(row, 'td, th').reduce((sum, cell) => sum + this.colspanOf(cell), 0),
+    );
+    return Math.max(1, ...counts);
+  }
+
+  private colspanOf(cell: HTMLElement): number {
+    return Math.max(1, parseInt(cell.getAttribute('colspan') ?? '1', 10) || 1);
+  }
+
+  /**
+   * Yazının hücre çizgisine uzaklığı. UYAP hücreye iç boşluk koymaz, çizgili
+   * tabloya eklediği paragrafa `LeftIndent="3.0" RightIndent="1.0"` yazar.
+   */
+  private cellIndent(cell: HTMLElement, bordered: boolean): { left: number; right: number } {
+    const inline = /(?:^|;)\s*padding\b/i.test(cell.getAttribute('style') ?? '');
+    const styles = this.computedStyles.get(cell) ?? {};
+    const side = (name: 'left' | 'right'): number => {
+      const declared = styles[`padding-${name}`];
+      if (declared !== undefined && (bordered || inline)) return this.getIndent(declared);
+      return bordered ? CELL_INDENT_PT[name] : 0;
+    };
+    return { left: side('left'), right: side('right') };
+  }
+
+  /** UYAP yalnız `borderCell` tabloya çizgi çizer. */
+  private hasCellLines(table: HTMLElement): boolean {
+    const isNone = (el: HTMLElement): boolean => {
+      const styles = this.computedStyles.get(el) ?? {};
+      const inline = /(?:^|;)\s*border(?:-style)?\s*:\s*([^;]+)/i.exec(
+        el.getAttribute('style') ?? '',
+      );
+      const value = inline?.[1] ?? styles['border'] ?? styles['border-style'] ?? '';
+      // Kütüphanenin yer kaplamayan çizgisi `outline` ile çizilir.
+      if (!inline && /solid/.test(styles['outline'] ?? '')) return false;
+      return /^\s*(none|0)\b/.test(value);
+    };
+    if (isNone(table)) return false;
+    const cells = this.ownDescendants(table, 'td, th');
+    return cells.length === 0 || !cells.every(isNone);
   }
 
   /**
@@ -752,25 +989,26 @@ export class ElementsBuilder {
    *
    * Sayfa içerik genişliği (A4 eksi sol/sağ kenar boşluğu) esas alınır;
    * `<colgroup>/<col>` kendi genişliği varsa o oranla, yoksa kalan alan eşit
-   * bölünür. Toplam içerik genişliğini aşarsa orantılı küçültülür.
+   * bölünür. Toplam içerik genişliğini aşarsa orantılı küçültülür. Enler UYAP'ın
+   * tam sayı ağırlıklarına `columnWeights` ile çevrilir.
    */
   private getColumnSpans(tableEl: HTMLElement, columnCount: number): string {
     const columns = Math.max(1, columnCount);
     const contentWidth = this.contentWidthPt;
-    const cols = tableEl.querySelectorAll('col').filter((col) => {
-      let current: HTMLElement | null = col.parentNode;
-      while (current) {
-        if (current === tableEl) return true;
-        if (current.tagName?.toLowerCase() === 'table') return false;
-        current = current.parentNode;
-      }
-      return false;
-    });
+    const cols = this.ownDescendants(tableEl, 'col');
+    // Tarayıcı da sütun enini `<col>` yoksa ilk satırın hücresinden alır.
+    const [firstRow] = this.ownDescendants(tableEl, 'tr');
+    const firstCells: Array<HTMLElement | undefined> = [];
+    for (const cell of firstRow ? this.ownDescendants(firstRow, 'td, th') : []) {
+      const span = this.colspanOf(cell);
+      firstCells.push(...Array<HTMLElement | undefined>(span).fill(span === 1 ? cell : undefined));
+    }
 
     const widths: Array<number | null> = [];
     for (let index = 0; index < columns; index += 1) {
-      const col = cols[index];
-      const parsed = col ? this.parseColumnWidth(this.ownColumnWidth(col)) : null;
+      const [parsed = null] = [cols[index], firstCells[index]]
+        .map((source) => (source ? this.parseColumnWidth(this.ownColumnWidth(source)) : null))
+        .filter((width) => width !== null);
       if (!parsed) {
         widths.push(null);
       } else if ('ratio' in parsed) {
@@ -796,16 +1034,7 @@ export class ElementsBuilder {
 
     const resolvedTotal = resolved.reduce((sum, width) => sum + width, 0);
     const scale = resolvedTotal > contentWidth ? contentWidth / resolvedTotal : 1;
-    // UYAP `columnSpans` değerleri tam sayı puandır ("100,100,100").
-    const rounded = resolved.map((width) => Math.round(width * scale));
-    const targetTotal = Math.floor(contentWidth + 1e-6);
-    const roundedTotal = rounded.reduce((sum, width) => sum + width, 0);
-    if (hasMissing || resolvedTotal > contentWidth) {
-      // Dolan sütunlarda yuvarlama toplamı içerik genişliğini geçmesin.
-      rounded[rounded.length - 1] += targetTotal - roundedTotal;
-    } else if (roundedTotal > targetTotal) {
-      rounded[rounded.length - 1] -= roundedTotal - targetTotal;
-    }
-    return rounded.join(',');
+    const total = hasMissing || scale < 1 ? contentWidth : resolvedTotal;
+    return columnWeights(resolved.map((width) => (width * total) / resolvedTotal)).join(',');
   }
 }

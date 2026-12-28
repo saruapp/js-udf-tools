@@ -4,8 +4,13 @@ import { StylesBuilder } from '../builders/StylesBuilder';
 import { XMLBuilder } from '../builders/XMLBuilder';
 import { ZIPBuilder } from '../builders/ZIPBuilder';
 import { IFile, IFileSystem } from '../interfaces/IFileSystem';
+import type { UDFProperties } from '../models/UDFProperties';
 import { HTMLParser } from '../parsers/HTMLParser';
-import { isEmbeddableImageSource } from '../utils/image-source';
+import { A4_HEIGHT_PT, A4_WIDTH_PT, landscapeMarginsToFile } from '../formats/margins';
+import { imageDataOf, isEmbeddableImageSource } from '../utils/image-source';
+import { takePageSetup, type PageSetup } from '../utils/page-setup';
+import { documentPropertiesXml } from '../utils/verification';
+import { fillRowSpans } from '../utils/table-grid';
 
 /**
  * Main entry point for converting HTML to UDF format.
@@ -74,9 +79,10 @@ export class UDFConverter {
       html = await this.resolveImagePaths(html, options.resourceDir);
     }
 
-    // 1. HTML parse et
+    // 1. HTML parse et (sayfa ayarı işareti belgenin yazısı değildir)
+    const { html: content, setup } = takePageSetup(html);
     const parser = new HTMLParser();
-    const parsed = parser.parse(html);
+    const parsed = parser.parse(fillRowSpans(content));
     // Gömülemeyen resim (`#`, uzak adres, boş veri) yazılmaz: geçersiz
     // `imageData` UYAP Döküman Editörü'nde belgenin açılmasını engeller.
     for (const img of parsed.root.querySelectorAll('img')) {
@@ -100,22 +106,30 @@ export class UDFConverter {
     };
 
     const elementsBuilder = new ElementsBuilder(stylesBuilder);
-    const elements = elementsBuilder.build(contentResult, parsed.computedStyles, margins);
+    const elements = elementsBuilder.build(
+      contentResult,
+      parsed.computedStyles,
+      margins,
+      setup.landscape ? A4_HEIGHT_PT : A4_WIDTH_PT,
+    );
 
     // 3. Properties
+    const fileMargins = setup.landscape ? landscapeMarginsToFile(margins) : margins;
     const properties = {
       pageFormat: {
         // UYAP editörü int bekler; 1 = A4 (ampirik olarak doğrulandı).
         // pageSize yalnız API uyumluluğu için durur; tüm değerler "1" üretir.
         mediaSizeName: '1',
-        leftMargin: margins.left,
-        rightMargin: margins.right,
-        topMargin: margins.top,
-        bottomMargin: margins.bottom,
-        paperOrientation: '1',
+        leftMargin: fileMargins.left,
+        rightMargin: fileMargins.right,
+        topMargin: fileMargins.top,
+        bottomMargin: fileMargins.bottom,
+        // Java sabitleri: 1 dikey, 0 yatay.
+        paperOrientation: setup.landscape ? '0' : '1',
         headerFOffset: 20.0,
         footerFOffset: 20.0,
       },
+      ...this.backgroundOf(setup),
     };
 
     // 4. UDF Document
@@ -125,6 +139,7 @@ export class UDFConverter {
       properties,
       elements,
       styles,
+      ...(setup.verification ? { verification: setup.verification } : {}),
     };
 
     // 5. XML oluştur
@@ -132,7 +147,26 @@ export class UDFConverter {
     const xmlContent = xmlBuilder.build(udfDoc as any);
 
     // 6. ZIP oluştur ve kaydet
-    return await this.zipBuilder.createUDF(xmlContent, outputPath);
+    return await this.zipBuilder.createUDF(
+      xmlContent,
+      outputPath,
+      setup.verification && documentPropertiesXml(setup.verification),
+    );
+  }
+
+  private backgroundOf({ background }: PageSetup): Pick<UDFProperties, 'bgImage'> {
+    const imageData = background && imageDataOf(background.src);
+    if (!background || !imageData) return {};
+    const { top, right, bottom, left } = background.margins;
+    return {
+      bgImage: {
+        imageData,
+        marginTop: top,
+        marginRight: right,
+        marginBottom: bottom,
+        marginLeft: left,
+      },
+    };
   }
 
   private async resolveImagePaths(html: string, resourceDir: string): Promise<string> {

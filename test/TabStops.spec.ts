@@ -194,9 +194,9 @@ describe('expandUdfTabStops — küçültülmüş sayfa', () => {
     // 100 px etiket 72pt (96 px) durağını geçmiştir → 144pt (192 px).
     const next = Number.parseFloat(measure(100, 0.45, { stops: '' }).style.width);
     expect(100 + next).toBeCloseTo(144 * PT, 3);
-    // Girintili paragrafta ızgara metin alanından ölçülür: 48 + 90 = 138 px → 144pt.
+    // Girintili paragrafta ızgara girintiden başlar (UYAP): 48 + 96 = 144 px.
     const indented = Number.parseFloat(measure(90, 0.45, { stops: '', indent: 48 }).style.width);
-    expect(48 + 90 + indented).toBeCloseTo(144 * PT, 3);
+    expect(90 + indented).toBeCloseTo(72 * PT, 3);
   });
 
   it('görünmeyen (genişliği 0) paragrafta geçersiz genişlik yazılmaz', () => {
@@ -263,5 +263,48 @@ describe('tab-durak betiği — yeniden hizalama', () => {
     view.fire('load');
     view.fire('resize');
     expect(view.colons()).toEqual(first);
+  });
+});
+
+// docs/UDF_EDITOR.md §21, AK3: UYAP durakları konum, hiza ve dolgusuyla geri yazılır.
+describe('UYAP sekme duraklarını geri yazma', () => {
+  const xmlWith = (tabSet: string) => `<?xml version="1.0"?>
+<template format_id="1.8"><content><![CDATA[TC Kimlik No	: 1
+]]></content>
+<properties><pageFormat mediaSizeName="1" leftMargin="42.525" rightMargin="42.525" topMargin="42.525" bottomMargin="42.525" paperOrientation="1" /></properties>
+<elements><paragraph Alignment="0" TabSet="${tabSet}"><content startOffset="0" length="12" /><tab startOffset="12" length="1" /><content startOffset="13" length="4" /></paragraph></elements>
+<styles><style name="hvl-default" family="Times New Roman" size="12" /></styles></template>`;
+
+  async function rewritten(tabSet: string): Promise<number[][]> {
+    const JSZip = (await import('jszip')).default;
+    const { convertHtmlToUdfBytes } = await import('../src/adapters/browser');
+    const { sanitizeEditorHtml } = await import('../src/formats/editor-html');
+    const zip = new JSZip();
+    zip.file('content.xml', xmlWith(tabSet));
+    const doc = await parseUdf(await zip.generateAsync({ type: 'uint8array' }));
+    const bytes = await convertHtmlToUdfBytes(sanitizeEditorHtml(renderUdfHtml(doc)));
+    const xml = await (await JSZip.loadAsync(bytes)).file('content.xml')!.async('string');
+    return (xml.match(/TabSet="([^"]*)"/)?.[1] ?? '')
+      .split(',')
+      .filter(Boolean)
+      .map((stop) => stop.split(':').map(Number));
+  }
+
+  it.each([
+    ['tek sağa hizalı durak', '69.0:2:0', [[69, 2, 0]]],
+    [
+      'karışık hizalı duraklar',
+      '18.0:0:0,69.0:2:0,136.0:0:0',
+      [
+        [18, 0, 0],
+        [69, 2, 0],
+        [136, 0, 0],
+      ],
+    ],
+    ['dolgulu, kesirli durak', '170.07874:1:2', [[170.07874, 1, 2]]],
+  ])('%s aynı kalır', async (_name, tabSet, expected) => {
+    const stops = await rewritten(tabSet);
+    expect(stops.map((stop) => stop.slice(1))).toEqual(expected.map((stop) => stop.slice(1)));
+    stops.forEach((stop, index) => expect(stop[0]).toBeCloseTo(expected[index][0], 1));
   });
 });

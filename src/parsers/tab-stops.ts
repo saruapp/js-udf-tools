@@ -1,3 +1,6 @@
+import { UYAP_LINE_HEIGHT_SCRIPT } from '../utils/line-height';
+import { UYAP_WORD_WRAP_SCRIPT } from '../utils/word-wrap';
+
 /**
  * UDF tab durakları (`TabSet`) → HTML.
  *
@@ -37,7 +40,7 @@ export function parseTabStops(value: string | null | undefined): number[] {
 }
 
 /**
- * UDF `TabSet` girdisi — tam üçlü (`konum:yalnızca:yalnızca`).
+ * UDF `TabSet` girdisi — tam üçlü (`konum:hiza:dolgu`).
  *
  * Kabul edilen yazımlar:
  * - `"221.0:0:0"` → `{ pos: 221, align: 'left' }`
@@ -54,7 +57,7 @@ export function parseTabStops(value: string | null | undefined): number[] {
 export interface UdfTabStop {
   /** Durak konumu (pt). */
   pos: number;
-  /** Hizalama; UDF `0..3` → left/center/right/decimal. Varsayılan `left`. */
+  /** Hizalama; UDF (Java `TabStop`) 0 left, 1 right, 2 center, 4 decimal. Varsayılan `left`. */
   align: 'left' | 'center' | 'right' | 'decimal';
   /** Dolgu karakteri; UDF `1..3` → dot/hyphen/underscore. Yoksa dolgu yok. */
   leader?: 'dot' | 'hyphen' | 'underscore';
@@ -76,9 +79,9 @@ export interface WordTabStop {
 
 const ALIGNMENTS: Record<number, UdfTabStop['align']> = {
   0: 'left',
-  1: 'center',
-  2: 'right',
-  3: 'decimal',
+  1: 'right',
+  2: 'center',
+  4: 'decimal',
 };
 
 const LEADERS: Record<number, NonNullable<UdfTabStop['leader']>> = {
@@ -140,6 +143,27 @@ export function tabSetToWordTabStops(value: string | null | undefined): WordTabS
   });
 }
 
+/**
+ * Bütün durakları `offsetPt` kadar kaydırır; hiza ve dolgu olduğu gibi kalır.
+ *
+ * @example
+ * shiftTabStops('36.0:0:0,105.0:2:0', 40) // '76:0:0,145:2:0'
+ */
+export function shiftTabStops(value: string, offsetPt: number): string {
+  if (!offsetPt) return value;
+  return value
+    .split(/[\s,]+/)
+    .map((stop) => /^([\d.]+)(?:pt)?(.*)$/.exec(stop))
+    .filter((match): match is RegExpExecArray => match !== null)
+    .map(([, position, rest]) => ({
+      position: Math.round((Number.parseFloat(position) + offsetPt) * 1e4) / 1e4,
+      rest,
+    }))
+    .filter(({ position }) => position > 0)
+    .map(({ position, rest }) => `${position}${rest}`)
+    .join(',');
+}
+
 /** 1 pt = 96/72 CSS px. */
 export const PT_TO_PX = 96 / 72;
 
@@ -164,14 +188,15 @@ function expandUdfTabStopsImpl(root: any): void {
   // `TabSet`/`<tab/>` yazmadan CDATA'da ham `\t` taşır; tarayıcının `tab-size`
   // varsayılanı (8 karakter) UYAP hizasını bozar.
   const DEFAULT_TAB_STOP = 72 * PT;
+  const LAST_TAB_ADVANCE = 5 * PT;
   const BLOCK_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, li, td, th';
 
   /**
-   * Durakları okur (pt): `data-tab-stops="70.87,212.6"` **veya**
-   * `style="tab-stops: 70.87pt 212.6pt"`. Her iki ayırıcı (`virgül/boşluk`) ve
-   * `pt` soneki kabul edilir; tüm duraklar kullanılır.
+   * Durakları okur (px): `data-tab-stops="70.87,212.6:2:0"` **veya**
+   * `style="tab-stops: 70.87pt 212.6pt"`. Ayırıcı virgül ya da boşluktur; hiza
+   * UYAP'ınkidir (1 sağ, 2 orta, 4 ondalık).
    */
-  function readStops(paragraph: any): any[] {
+  function readStops(paragraph: any): { at: number; align: number }[] {
     const attribute = paragraph.getAttribute('data-tab-stops') || '';
     const inline =
       (paragraph.style && paragraph.style.getPropertyValue
@@ -182,14 +207,43 @@ function expandUdfTabStopsImpl(root: any): void {
     return String(raw)
       .split(/[\s,]+/)
       .map(function (value: any) {
-        return parseFloat(value);
+        const parts = value.split(':');
+        return { at: parseFloat(parts[0]) * PT, align: parseInt(parts[1], 10) || 0 };
       })
-      .filter(function (value: any) {
-        return isFinite(value) && value > 0;
+      .filter(function (stop: any) {
+        return isFinite(stop.at) && stop.at > 0;
       })
       .sort(function (a: any, b: any) {
-        return a - b;
+        return a.at - b.at;
       });
+  }
+
+  /**
+   * Sekmeden sonraki sekmeye (ya da satır sonuna) kadar olan yazının eni (px,
+   * küçültülmemiş). Ondalık hizada ilk nokta ya da virgülde durur.
+   */
+  function widthAfter(paragraph: any, tab: any, scale: number, decimal: boolean): number {
+    const doc = paragraph.ownerDocument;
+    const walker = doc.createTreeWalker(paragraph, 5 /* öğe + metin */);
+    walker.currentNode = tab;
+    let width = 0;
+    let node: any = walker.nextNode();
+    while (node) {
+      if (node.nodeType === 1) {
+        if (node.tagName === 'BR' || (node.classList && node.classList.contains('udf-tab'))) break;
+        if (node.tagName === 'IMG') width += node.getBoundingClientRect().width;
+      } else if (!tab.contains(node)) {
+        const stop = decimal ? node.nodeValue.search(/[.,]/) : -1;
+        const range = doc.createRange();
+        range.setStart(node, 0);
+        range.setEnd(node, stop < 0 ? node.nodeValue.length : stop);
+        const rects = range.getClientRects();
+        for (let r = 0; r < rects.length; r += 1) width += rects[r].width;
+        if (stop >= 0) break;
+      }
+      node = walker.nextNode();
+    }
+    return width / scale;
   }
 
   function wrapRawTabs(paragraph: any): void {
@@ -232,38 +286,71 @@ function expandUdfTabStopsImpl(root: any): void {
     const scale =
       paragraph.offsetWidth > 0 && box.width > 0 ? box.width / paragraph.offsetWidth : 1;
     const style = paragraph.ownerDocument.defaultView?.getComputedStyle(paragraph);
-    // UDF `TabSet` (Word `w:pos`) metin alanının sol kenarından ölçülür;
-    // paragrafın kendi `margin-left` girintisi referansı kaydırmaz. `box.left`
-    // border kutusudur; margin-box soluna (metin alanı) dönmek için girinti
-    // eklenir. `padding`/`border` içeride kaldığı için çıkarılmaz.
+    // Duraklar metin alanının sol kenarından ölçülür (Word `w:pos`); paragrafın
+    // kendi `margin-left` girintisi referansı kaydırmaz. `box.left` border
+    // kutusudur; metin alanına dönmek için girinti eklenir.
     const marginLeft = parseFloat(style?.marginLeft || '0') || 0;
+    const lineEnd = box.width / scale + marginLeft;
+    // Durak yoksa UYAP ızgarayı paragrafın girintisinden başlatır; asılı
+    // girintide bu, ilk satırın yeridir.
+    const textIndent = parseFloat(style?.textIndent || '0') || 0;
+    const gridStart =
+      textIndent < 0 && marginLeft + textIndent > -0.5 ? marginLeft + textIndent : marginLeft;
+    const startOf = function (tab: any): number {
+      return (tab.getBoundingClientRect().left - base) / scale + marginLeft;
+    };
+    /** Verilen konumdan sonraki ilk durak (px); durak kalmadıysa `null`. */
+    const nextStop = function (start: number): { at: number; align: number } | null {
+      if (hasDefaultGrid) {
+        // Izgaranın solunda başlayan sekme de ilk durağa gider.
+        const steps = Math.max(0, Math.floor((start - gridStart + 0.5) / DEFAULT_TAB_STOP));
+        return { at: gridStart + (steps + 1) * DEFAULT_TAB_STOP, align: 0 };
+      }
+      for (let s = 0; s < stops.length; s += 1) {
+        if (stops[s].at > start + 0.5) return stops[s];
+      }
+      return null;
+    };
+    /** Sekmenin biteceği yer (px): sağa ve ortaya hizalı durak ardındaki yazıya göre kayar. */
+    const targetOf = function (tab: any, start: number): number {
+      const stop = nextStop(start);
+      // Son durağı geçen sekme UYAP'ta 5 punto ilerler.
+      if (!stop) return start + LAST_TAB_ADVANCE;
+      if (stop.align !== 1 && stop.align !== 2 && stop.align !== 4) return stop.at;
+      const width = widthAfter(paragraph, tab, scale, stop.align === 4);
+      return Math.max(start, stop.at - (stop.align === 2 ? width / 2 : width));
+    };
+    // Sekme, satır yaslanmadan ya da ortalanmadan önceki yerinden ölçülür (UYAP
+    // gibi); yaslamanın açtığı boşluklar onu yanlış durağa ya da alt satıra atar.
+    const aligned = /justify|center|right|end/.test(style?.textAlign || '');
+    const align = aligned ? paragraph.style.textAlign : '';
+    const alignLast = aligned ? paragraph.style.textAlignLast : '';
+    if (aligned) {
+      paragraph.style.textAlign = 'left';
+      paragraph.style.textAlignLast = 'auto';
+    }
     for (let t = 0; t < tabs.length; t += 1) {
       const tab = tabs[t];
-      const start = (tab.getBoundingClientRect().left - base) / scale + marginLeft;
-      let target = -1;
-      if (hasDefaultGrid) {
-        // Varsayılan 72pt (1 inç) ızgarası: başlangıçtan büyük ilk kat.
-        target = (Math.floor((start + 0.5) / DEFAULT_TAB_STOP) + 1) * DEFAULT_TAB_STOP;
-      } else {
-        for (let s = 0; s < stops.length; s += 1) {
-          const candidate = stops[s] * PT;
-          if (candidate > start + 0.5) {
-            target = candidate;
-            break;
-          }
+      // Önceki ölçümden kalan genişlik sekmeyi alt satırda tutmasın.
+      tab.style.display = 'inline-block';
+      tab.style.width = '0px';
+      let start = startOf(tab);
+      let target = targetOf(tab, start);
+      if (target > lineEnd) {
+        // Durağı satıra sığmayan sekme alt satıra geçer ve oradan ölçülür.
+        tab.style.width = target - start + 'px';
+        const wrapped = startOf(tab);
+        if (wrapped < start) {
+          start = wrapped;
+          target = targetOf(tab, wrapped);
         }
       }
-      if (target < 0) {
-        // Son durağı taşan etiket (font genişliği farkı): varsayılan 8 boşlukluk
-        // taba düşmek yerine tek boşluk kadar ilerle → değer `:` yanında kalır.
-        tab.style.display = 'inline-block';
-        tab.style.width = '0.28em';
-        tab.style.whiteSpace = 'pre';
-        continue;
-      }
-      tab.style.display = 'inline-block';
       tab.style.width = Math.max(0, target - start) + 'px';
       tab.style.whiteSpace = 'pre';
+    }
+    if (aligned) {
+      paragraph.style.textAlign = align;
+      paragraph.style.textAlignLast = alignLast;
     }
   }
   const paragraphs = root.querySelectorAll(
@@ -284,10 +371,17 @@ export function expandUdfTabStops(root?: any): void {
 }
 
 /**
- * Aynı davranışın kendi kendine yeten betik sürümü (HTML'e gömülür).
+ * Aynı davranışın kendi kendine yeten betik sürümü (HTML'e gömülür); satır
+ * yüksekliğini ve satır bölmeyi de UYAP'ınkine getirir (`line-height.ts`,
+ * `word-wrap.ts`).
  * `document.readyState` hazırsa hemen, değilse DOMContentLoaded'da çalışır.
  */
-const TAB_STOP_RERUN = '(' + expandUdfTabStopsImpl.toString() + ')(document);';
+const TAB_STOP_RERUN =
+  UYAP_WORD_WRAP_SCRIPT +
+  UYAP_LINE_HEIGHT_SCRIPT +
+  '(' +
+  expandUdfTabStopsImpl.toString() +
+  ')(document);';
 
 export const UDF_TAB_STOP_SCRIPT =
   TAB_STOP_RERUN +

@@ -40,10 +40,7 @@ describe('margins', () => {
       bottom: 1417,
       left: 850,
     });
-    expect(marginsToPt({ top: 1, right: 1, bottom: 1, left: 1 }).top).toBeCloseTo(
-      28.3465,
-      3,
-    );
+    expect(marginsToPt({ top: 1, right: 1, bottom: 1, left: 1 }).top).toBe(28.35);
   });
 
   it('UDF pageFormat (pt) → cm, 2 ondalık', () => {
@@ -65,14 +62,12 @@ describe('UDF ↔ HTML kısayolları', () => {
     });
     const html = await udfToHtml(bytes);
     expect(html).toContain('Merhaba');
-    expect(html).toContain('56.6929');
+    expect(html).toContain('56.69pt');
   });
 
   it('udfToHtml varsayılan olarak sekme betiğini gömer, kapatılabilir', async () => {
     const bytes = await htmlToUdfBytes('<p>A\tB</p>');
     expect(await udfToHtml(bytes)).toContain('data-udf-tab-stop-script');
-    expect(await udfToHtml(bytes, { expandTabs: false })).not.toContain(
-      'data-udf-tab-stop-script',
-    );
+    expect(await udfToHtml(bytes, { expandTabs: false })).not.toContain('data-udf-tab-stop-script');
   });
 });

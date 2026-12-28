@@ -48,28 +48,82 @@ export function marginsToTwip(margins: CmMargins): CmMargins {
   };
 }
 
-/** Bir kenar boşluğu kümesini pt'e çevirir (UDF `pageFormat`). */
+/**
+ * Bir kenar boşluğu kümesini pt'e çevirir (UDF `pageFormat`).
+ *
+ * UYAP puntoyu aşağı yuvarlar: 80 pt yerine 79,99 yazılırsa sayfaya bir punto
+ * daha sığar. İki ondalığa yuvarlamak dosyadan okunan sayıyı geri verir.
+ */
 export function marginsToPt(margins: CmMargins): CmMargins {
+  const toPt = (cm: number) => Math.round(cmToPt(cm) * 100) / 100;
   return {
-    top: cmToPt(margins.top),
-    right: cmToPt(margins.right),
-    bottom: cmToPt(margins.bottom),
-    left: cmToPt(margins.left),
+    top: toPt(margins.top),
+    right: toPt(margins.right),
+    bottom: toPt(margins.bottom),
+    left: toPt(margins.left),
   };
 }
 
-/** UDF `pageFormat` (pt) → cm, 2 ondalık. */
+/**
+ * Kenar boşluğu pt → cm: puntoyu değiştirmiyorsa iki, değiştiriyorsa dört ondalık.
+ *
+ * @example
+ * marginPtToCm(85.04) // 3
+ * marginPtToCm(80) // 2.8222
+ */
+export function marginPtToCm(pt: number): number {
+  const cm = pt / CM_TO_PT;
+  const short = Math.round(cm * 100) / 100;
+  return Math.abs(cmToPt(short) - pt) < 0.02 ? short : Math.round(cm * 1e4) / 1e4;
+}
+
+/** UDF `pageFormat` (pt) → cm. */
 export function udfMarginsCm(format: {
   topMargin: number;
   rightMargin: number;
   bottomMargin: number;
   leftMargin: number;
 }): CmMargins {
-  const toCm = (pt: number) => Math.round(((pt * 2.54) / 72) * 100) / 100;
   return {
-    top: toCm(format.topMargin),
-    right: toCm(format.rightMargin),
-    bottom: toCm(format.bottomMargin),
-    left: toCm(format.leftMargin),
+    top: marginPtToCm(format.topMargin),
+    right: marginPtToCm(format.rightMargin),
+    bottom: marginPtToCm(format.bottomMargin),
+    left: marginPtToCm(format.leftMargin),
   };
+}
+
+/** A4'ün eni (pt). */
+export const A4_WIDTH_PT = cmToPt(21);
+/** A4'ün boyu (pt); yatay sayfanın enidir. */
+export const A4_HEIGHT_PT = cmToPt(29.7);
+
+/**
+ * Yatay sayfada dosyadaki kenar boşlukları kâğıtla birlikte döner: UYAP dikey
+ * kâğıdın sol boşluğunu üste, üst boşluğunu sağa koyar (`paperOrientation="0"`).
+ */
+export function landscapeMarginsFromFile(file: CmMargins): CmMargins {
+  return { top: file.left, right: file.top, bottom: file.right, left: file.bottom };
+}
+
+/** `landscapeMarginsFromFile`'ın tersi: ekrandaki boşluklar → dosyadaki alanlar. */
+export function landscapeMarginsToFile(visual: CmMargins): CmMargins {
+  return { top: visual.right, right: visual.bottom, bottom: visual.left, left: visual.top };
+}
+
+/**
+ * UYAP'ın yan boşlukları (pt): yazı tam puntodan başlar, yazı alanının eni bir
+ * üst tam sayıya yuvarlanır (42,525 pt boşlukta 510,2 değil 511 pt). Bir
+ * puntonun altındaki fark bazı satırları başka kelimeden böler.
+ *
+ * @example
+ * uyapSideMargins(42.525, 42.525) // { left: 43, right: 41.28 }
+ */
+export function uyapSideMargins(
+  leftPt: number,
+  rightPt: number,
+  pageWidthPt = A4_WIDTH_PT,
+): { left: number; right: number } {
+  const left = Math.round(leftPt);
+  const width = Math.ceil(pageWidthPt - leftPt - rightPt - 1e-3);
+  return { left, right: Math.max(0, Math.round((pageWidthPt - left - width) * 100) / 100) };
 }

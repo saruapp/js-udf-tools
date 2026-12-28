@@ -6,6 +6,7 @@ import { convertHtmlToUdfBytes } from '../src/adapters/browser';
 import { UDFConverter } from '../src/core/UDFConverter';
 import { NodeFileSystem } from '../src/adapters/node/NodeFileSystem';
 import type { UDFParagraph } from '../src/models/UDFElements';
+import { sanitizeEditorHtml } from '../src/formats/editor-html';
 import { parseUdf, renderUdfHtml, type ParsedUdfDocument } from '../src/parsers/UDFParser';
 
 /**
@@ -347,7 +348,7 @@ describe('renderUdfHtml', () => {
     expect(html).toContain('background:#ff0000');
     expect(html).toContain('vertical-align:middle');
     // borderNone hücresinde kenarlık stili yok.
-    expect(html).toMatch(/<td><p[^>]*>B</);
+    expect(html).toMatch(/<td style="padding:0"><p[^>]*>B</);
   });
 
   it('escapes HTML from the document text', () => {
@@ -461,8 +462,9 @@ describe('renderUdfHtml — paper layout (SPEC 9.27 Rev)', () => {
     expect(html).toContain('min-height:29.7cm');
     expect(html).toContain('background:#e9edf2');
     expect(html).toContain('box-shadow');
-    // pt → px: 56.69pt ≈ 75.59px, 70.86pt ≈ 94.48px
-    expect(html).toContain('padding:75.59px 94.48px 75.59px 94.48px');
+    // pt → px: 56.69pt ≈ 75.59px. Yan boşluklar UYAP'ın yazı alanını verir:
+    // soldan 71 pt (94.67px), en yukarı yuvarlanmış 454 pt.
+    expect(html).toContain('padding:75.59px 93.71px 75.59px 94.67px');
     // Betik gerekmeden dar kapsayıcıya sığdırma.
     expect(html).toContain('zoom:min(1, calc(100cqw / 21cm))');
     expect(html).not.toContain('<script');
@@ -714,5 +716,124 @@ describe('UYAP form alanları (<field>)', () => {
       (item) => again.content.slice(item.startOffset, item.startOffset + item.length) === 'Ayşe',
     );
     expect(name?.bold).toBe(true);
+  });
+});
+
+// docs/UDF_EDITOR.md §21, AK2, AK8, AK9: UYAP'tan gelen biçim okunur ve geri yazılır.
+describe('parseUdf / renderUdfHtml — UYAP listesi, kesmesi ve vurgusu', () => {
+  async function udfWith(text: string, elements: string): Promise<Uint8Array> {
+    const zip = new JSZip();
+    zip.file(
+      'content.xml',
+      `<?xml version="1.0" encoding="UTF-8" ?>
+<template format_id="1.8"><content><![CDATA[${text}]]></content>
+<properties><pageFormat mediaSizeName="1" leftMargin="42.5" rightMargin="42.5" topMargin="42.5" bottomMargin="42.5" paperOrientation="1" /></properties>
+<elements resolver="hvl-default">${elements}</elements>
+<styles><style name="hvl-default" family="Times New Roman" size="12" /></styles></template>`,
+    );
+    return zip.generateAsync({ type: 'uint8array' });
+  }
+
+  const item = (attrs: string, start: number, length: number) =>
+    `<paragraph Alignment="3" ${attrs}><content startOffset="${start}" length="${length}" /></paragraph>`;
+
+  async function rewritten(bytes: Uint8Array): Promise<string> {
+    const html = sanitizeEditorHtml(renderUdfHtml(await parseUdf(bytes)));
+    const zip = await JSZip.loadAsync(await convertHtmlToUdfBytes(html));
+    return zip.file('content.xml')!.async('string');
+  }
+
+  const listAttrs = (xml: string) =>
+    [...xml.matchAll(/<paragraph([^>]*)>/g)]
+      .map((match) => match[1])
+      .filter((attrs) => /Bulleted|Numbered/.test(attrs))
+      .map((attrs) =>
+        ['BulletType', 'NumberType', 'ListLevel', 'LeftIndent', 'NumberSetted']
+          .map((name) => attrs.match(new RegExp(`${name}="([^"]*)"`))?.[1])
+          .map((value) => (value && /^[\d.]+$/.test(value) ? Number(value) : value)),
+      );
+
+  const LISTS = [
+    item(
+      'Bulleted="true" BulletType="BULLET_TYPE_ELLIPSE" ListLevel="1" ListId="1" LeftIndent="25.0"',
+      0,
+      4,
+    ),
+    item(
+      'Bulleted="true" BulletType="BULLET_TYPE_ARROW" ListLevel="2" ListId="1" LeftIndent="50.0"',
+      4,
+      4,
+    ),
+    item(
+      'Numbered="true" NumberType="NUMBER_TYPE_NUMBER_DOT" ListLevel="1" ListId="2" LeftIndent="25.0"',
+      8,
+      4,
+    ),
+    item(
+      'Numbered="true" NumberType="NUMBER_TYPE_CHAR_BIG_DOT" ListLevel="1" ListId="3" NumberSetted="2" LeftIndent="25.0"',
+      12,
+      4,
+    ),
+  ].join('');
+  const LIST_TEXT = 'aaa\nbbb\nccc\nddd\n';
+
+  it('listenin türü, düzeyi ve başlangıcı HTML’e geçer', async () => {
+    const html = renderUdfHtml(await parseUdf(await udfWith(LIST_TEXT, LISTS)));
+
+    expect(html).toMatch(/<ul[^>]*data-bullet-type="BULLET_TYPE_ELLIPSE"[^>]*>[\s\S]*aaa/);
+    // İkinci düzey, birinci düzeydeki listenin içindedir.
+    expect(html).toMatch(
+      /aaa(?:(?!<\/ul>)[\s\S])*<ul[^>]*data-bullet-type="BULLET_TYPE_ARROW"[^>]*>[\s\S]*?bbb[\s\S]*?<\/ul>[\s\S]*?<\/ul>/,
+    );
+    expect(html).toMatch(/<ol[^>]*data-number-type="NUMBER_TYPE_NUMBER_DOT"[^>]*>[\s\S]*?ccc/);
+    // Ayrı ListId ayrı listedir.
+    expect(html).toMatch(
+      /<ol(?=[^>]*data-number-type="NUMBER_TYPE_CHAR_BIG_DOT")(?=[^>]*start="3")[^>]*>[\s\S]*?ddd/,
+    );
+  });
+
+  it('liste okunup yeniden yazılınca türü, düzeyi, girintisi ve numarası aynı kalır', async () => {
+    const bytes = await udfWith(LIST_TEXT, LISTS);
+
+    expect(listAttrs(await rewritten(bytes))).toEqual([
+      ['BULLET_TYPE_ELLIPSE', undefined, 1, 25, undefined],
+      ['BULLET_TYPE_ARROW', undefined, 2, 50, undefined],
+      [undefined, 'NUMBER_TYPE_NUMBER_DOT', 1, 25, undefined],
+      [undefined, 'NUMBER_TYPE_CHAR_BIG_DOT', 1, 25, 2],
+    ]);
+  });
+
+  const BREAK =
+    '<paragraph><content startOffset="0" length="4" /></paragraph>' +
+    '<page-break><paragraph Alignment="3"><content startOffset="4" length="LEN" /></paragraph></page-break>' +
+    '<paragraph><content startOffset="START" length="4" /></paragraph>';
+
+  it('kesmenin içindeki yazı atılmaz, kesmeden sonra gelir', async () => {
+    const elements = BREAK.replace('LEN', '6').replace('START', '10');
+    const html = renderUdfHtml(await parseUdf(await udfWith('bir\nicyaz\niki\n', elements)));
+
+    expect(html).toMatch(/bir[\s\S]*break-after:\s*page[\s\S]*icyaz[\s\S]*iki/);
+  });
+
+  it('UYAP kesmesi okunup yeniden yazılınca dolu kesme olarak kalır', async () => {
+    const elements = BREAK.replace('LEN', '1').replace('START', '5');
+    const xml = await rewritten(await udfWith('bir\n\niki\n', elements));
+
+    expect(xml.match(/<page-break>\s*<paragraph/g) ?? []).toHaveLength(1);
+  });
+
+  it('vurgu rengi okunup yeniden yazılınca kalır, vurgusuz yazıya renk yazılmaz', async () => {
+    const xml = await rewritten(
+      await udfWith(
+        'düz vurgu\n',
+        '<paragraph><content startOffset="0" length="4" /><content background="-256" startOffset="4" length="5" /><content startOffset="9" length="1" /></paragraph>',
+      ),
+    );
+
+    const colors = [...xml.matchAll(/<content[^>]*background="([^"]*)"/g)].map(
+      (match) => Number(match[1]) | 0,
+    );
+    expect(colors).toEqual([-256]);
+    expect(xml).toMatch(/<content(?=[^>]*background=)(?=[^>]*length="5")[^>]*\/>/);
   });
 });
