@@ -73,8 +73,12 @@ function keepWordsWholeImpl(
     const style = doc.createElement('style');
     style.setAttribute('data-uyap-words', '');
     style.textContent =
-      '[' + joinAttribute + ']::after{content:"\\2060"}' +
-      '[' + breakAttribute + ']::before{content:"\\a";white-space:pre}';
+      '[' +
+      joinAttribute +
+      ']::after{content:"\\2060"}' +
+      '[' +
+      breakAttribute +
+      ']::before{content:"\\a";white-space:pre}';
     (doc.head || doc.documentElement).appendChild(style);
   }
 
