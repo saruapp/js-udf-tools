@@ -38,9 +38,7 @@ describe('renderHtmlToDocx', () => {
 
   it('`data-tab-stops` durağını w:tabs olarak yazar (221 pt → 4420)', async () => {
     const xml = await documentXml(
-      await renderHtmlToDocx(
-        '<p data-tab-stops="221">Arabuluculuk Sonucu\t: ANLAŞAMAMA</p>',
-      ),
+      await renderHtmlToDocx('<p data-tab-stops="221">Arabuluculuk Sonucu\t: ANLAŞAMAMA</p>'),
     );
     expect(xml).toContain('<w:tab w:val="left" w:pos="4420"/>');
     expect(xml).not.toContain('UDFDOCXTABS');
@@ -57,18 +55,14 @@ describe('renderHtmlToDocx', () => {
 
   it('CSS3 `break-after: page` → OOXML sayfa sonu', async () => {
     const xml = await documentXml(
-      await renderHtmlToDocx(
-        '<p style="break-after: page">Birinci</p><p>İkinci</p>',
-      ),
+      await renderHtmlToDocx('<p style="break-after: page">Birinci</p><p>İkinci</p>'),
     );
     expect(xml).toMatch(/<w:br[^>]*w:type="page"/);
   });
 
   it('CSS3 `break-before: page` de çevrilir', async () => {
     const xml = await documentXml(
-      await renderHtmlToDocx(
-        '<p>Birinci</p><p style="break-before: page">İkinci</p>',
-      ),
+      await renderHtmlToDocx('<p>Birinci</p><p style="break-before: page">İkinci</p>'),
     );
     expect(xml).toContain('<w:pageBreakBefore/>');
   });
@@ -78,5 +72,54 @@ describe('renderHtmlToDocx', () => {
     const zip = await JSZip.loadAsync(bytes);
     const core = await zip.file('docProps/core.xml')!.async('string');
     expect(core).toContain('Tutanak');
+  });
+
+  /** Metni taşıyan paragrafın `w:ind` özniteliği (yoksa 0). */
+  const indent = (xml: string, text: string, name: string): number => {
+    const paragraph = xml.split('<w:p>').find((part) => part.includes(text)) ?? '';
+    const tag = /<w:ind [^>]*>/.exec(paragraph)?.[0] ?? '';
+    return Number(new RegExp(`w:${name}="(-?\\d+)"`).exec(tag)?.[1] ?? 0);
+  };
+
+  it('ilk satır girintisini yazar (35,4 pt → 708)', async () => {
+    const xml = await documentXml(
+      await renderHtmlToDocx('<p style="text-indent: 35.4pt">Gövde metni</p>'),
+    );
+    expect(Math.abs(indent(xml, 'Gövde metni', 'firstLine') - 708)).toBeLessThanOrEqual(2);
+  });
+
+  it('cm girintiyi de yazar (1,25 cm → 709)', async () => {
+    const xml = await documentXml(
+      await renderHtmlToDocx('<p style="text-indent: 1.25cm">Gövde metni</p>'),
+    );
+    expect(Math.abs(indent(xml, 'Gövde metni', 'firstLine') - 709)).toBeLessThanOrEqual(2);
+  });
+
+  it('eksi girinti asılı girinti olur; sol girinti ve sekme durağı durur', async () => {
+    const xml = await documentXml(
+      await renderHtmlToDocx(
+        '<p style="margin-left: 72pt; text-indent: -36pt; tab-stops: 72">1.\tMadde metni</p>',
+      ),
+    );
+    expect(Math.abs(indent(xml, 'Madde metni', 'hanging') - 720)).toBeLessThanOrEqual(2);
+    expect(Math.abs(indent(xml, 'Madde metni', 'left') - 1440)).toBeLessThanOrEqual(2);
+    expect(xml).toContain('<w:tab w:val="left" w:pos="1440"/>');
+  });
+
+  it('girintisiz paragrafa girinti eklemez', async () => {
+    const xml = await documentXml(await renderHtmlToDocx('<p>Düz metin</p>'));
+    expect(indent(xml, 'Düz metin', 'firstLine')).toBe(0);
+    expect(indent(xml, 'Düz metin', 'hanging')).toBe(0);
+  });
+
+  it('paragrafı UYAP gibi tek satıra kadar böldürür (widowControl kapalı)', async () => {
+    const bytes = await renderHtmlToDocx('<p>Bir</p><p style="text-align: justify">İki</p>');
+    const zip = await JSZip.loadAsync(bytes);
+    const off = /<w:widowControl w:val="(0|false|off)"\/>/;
+    const styles = await zip.file('word/styles.xml')!.async('string');
+    const defaults = /<w:pPrDefault>[\s\S]*?<\/w:pPrDefault>/.exec(styles)?.[0] ?? '';
+    const paragraphs = (await documentXml(bytes)).split('<w:p>').slice(1);
+    expect(paragraphs.length).toBeGreaterThanOrEqual(2);
+    expect(off.test(defaults) || paragraphs.every((part) => off.test(part))).toBe(true);
   });
 });

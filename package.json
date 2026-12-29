@@ -1,6 +1,6 @@
 {
   "name": "js-udf-tools",
-  "version": "0.12.19",
+  "version": "0.12.20",
   "description": "UYAP UDF converter library: HTML/PDF/DOCX to UDF and UDF to HTML for Node.js, browser and React Native",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
@@ -148,7 +148,7 @@
   "bugs": {
     "url": "https://github.com/saruapp/js-udf-tools/issues"
   },
-  "homepage": "https://github.com/saruapp/js-udf-tools/tree/main/packages/js-udf-tools#readme",
+  "homepage": "https://saruapp.tech/open-source/js-udf-tools",
   "keywords": [
     "udf",
     "uyap",

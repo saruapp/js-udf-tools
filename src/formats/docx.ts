@@ -1,4 +1,5 @@
 import { applyTabStopMarkers, injectTabStopMarkers } from './docx-tab-stops';
+import { applyParagraphRules, injectIndentMarkers } from './docx-paragraphs';
 import { prepareHtmlForDocx } from './docx-styles';
 import { DEFAULT_A4_MARGINS, marginsToTwip, type CmMargins } from './margins';
 import { takePageSetup } from '../utils/page-setup';
@@ -14,7 +15,8 @@ import { DOCX_TABLE_CSS, TABLE_CSS } from '../utils/table-grid';
  *
  * UDF `TabSet` durakları (`data-tab-stops` / `tab-stops` stili) burada
  * kaybolmaz: sentinel ile taşınıp üretim sonrası OOXML `w:tabs` olarak yazılır
- * (`docx-tab-stops.ts`).
+ * (`docx-tab-stops.ts`). İlk satır girintisi aynı yolla taşınır
+ * (`docx-paragraphs.ts`).
  */
 
 /** A4 (twip): 21 cm × 29.7 cm. */
@@ -62,8 +64,10 @@ export async function renderHtmlToDocx(
   const margins = marginsToTwip(options.margins ?? DEFAULT_A4_MARGINS);
   // Word arka plan resmi taşınmaz; yalnız kâğıdın yönü uygulanır.
   const { html: content, setup } = takePageSetup(html);
-  const prepared = injectTabStopMarkers(
-    legacyBreaks(prepareHtmlForDocx(content.replace(TABLE_CSS, DOCX_TABLE_CSS))),
+  const prepared = injectIndentMarkers(
+    injectTabStopMarkers(
+      legacyBreaks(prepareHtmlForDocx(content.replace(TABLE_CSS, DOCX_TABLE_CSS))),
+    ),
   );
   const result = await convert(prepared, null, {
     orientation: setup.landscape ? 'landscape' : 'portrait',
@@ -74,7 +78,7 @@ export async function renderHtmlToDocx(
     // Görseller data-URI olarak gelir; uzak kaynak indirilmez (SSRF yok).
     imageProcessing: { maxRetries: 0 },
   });
-  return applyTabStopMarkers(await toBytes(result));
+  return applyParagraphRules(await applyTabStopMarkers(await toBytes(result)));
 }
 
 /** `@turbodocx/html-to-docx`'i yükler (opsiyonel bağımlılık). */

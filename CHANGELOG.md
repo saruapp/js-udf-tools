@@ -2,6 +2,15 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.20] — 2026-12-29
+
+### Düzeltilenler
+- Word çıktısı paragrafın ilk satır girintisini ve asılı girintisini taşır.
+- Word'de paragraf sayfa sonunda tek satıra kadar bölünür (UYAP ve editör gibi).
+
+### Değişenler
+- npm/README bağlantıları saruapp.tech/open-source adresine yönlendirildi.
+
 ## [0.12.19] — 2026-12-28
 
 UYAP Doküman Editörü ile aynı görünüm (`docs/UDF_EDITOR.md` §21–§25).

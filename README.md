@@ -6,8 +6,7 @@ React Native (Expo) için.
 
 Avukatlar, arabulucular ve hukuk yazılımı geliştiricileri için.
 
-> **SARU:** Açık kaynaklı, yerli, KVKK uyumlu belge yönetim sistemleri —
-> [saruapp.tech](https://saruapp.tech)
+SARU: [saruapp.tech/open-source/js-udf-tools](https://saruapp.tech/open-source/js-udf-tools)
 
 > **Teşekkürler:** Bu kütüphane geliştirilirken [@saidsurucu](https://github.com/saidsurucu)'nun
 > [UDF-Toolkit](https://github.com/saidsurucu/UDF-Toolkit) projesinden ve dokümanlarından

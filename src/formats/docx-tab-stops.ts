@@ -89,8 +89,6 @@ const PPR_ORDER = [
   'pPrChange',
 ];
 
-/** `w:tabs`'ın şema sırasındaki yeri. */
-const TABS_ORDER = PPR_ORDER.indexOf('tabs');
 /**
  * `data-tab-stops` taşıyan her elemanın başına görünmez sentinel ekler.
  *
@@ -162,7 +160,7 @@ function patchParagraph(block: string): string {
   }
   const inner = pPr[1];
   if (inner.includes('<w:tabs>')) return block;
-  const at = firstAfterTabsIndex(inner);
+  const at = pPrInsertIndex(inner, 'tabs');
   const next = `${inner.slice(0, at)}${tabs}${inner.slice(at)}`;
   return block.replace(pPr[0], `<w:pPr>${next}</w:pPr>`);
 }
@@ -189,11 +187,12 @@ function tabsXml(stops: WordTabStop[]): string {
   return `<w:tabs>${entries}</w:tabs>`;
 }
 
-/** `w:tabs`'ın girmesi gereken en erken konum (`w:pPr` iç metni). */
-function firstAfterTabsIndex(inner: string): number {
+/** Elemanın şema sırasına göre girmesi gereken en erken konum (`w:pPr` iç metni). */
+export function pPrInsertIndex(inner: string, name: 'tabs' | 'ind'): number {
+  const place = PPR_ORDER.indexOf(name);
   for (const child of inner.matchAll(/<w:([A-Za-z]+)/g)) {
     const order = PPR_ORDER.indexOf(child[1]);
-    if (order > TABS_ORDER) return child.index ?? inner.length;
+    if (order > place) return child.index ?? inner.length;
   }
   return inner.length;
 }
