@@ -404,9 +404,10 @@ export function editorA4Css(margins: CmMargins, landscape = false): string {
     '.center { text-align: center; }',
     '.center-bold { font-weight: bold; text-align: center; }',
     '.label { font-weight: bold; }',
-    '.info, .party, .meta { font-weight: bold; margin-bottom: 0; }',
-    '.party { text-decoration: underline; }',
-    '.signature { font-weight: bold; }',
+    // Künye satırlarında anahtar (`<strong>`) kalın, değer normaldir; sınıf
+    // satırı bütünüyle kalın yapmaz (editördeki kalın/italik ayarı belgeye aynen geçer).
+    '.info, .meta { margin-bottom: 0; }',
+    '.party { font-weight: bold; text-decoration: underline; margin-bottom: 0; }',
     '.signature-block { margin-top: 10pt; }',
     '.section, .section-title { margin-top: 10pt; margin-bottom: 4pt; font-weight: bold; }',
     '.subheading { font-weight: bold; text-decoration: underline; }',
@@ -422,7 +423,7 @@ export function editorA4Css(margins: CmMargins, landscape = false): string {
     '.right { text-align: right; }',
     '.right-bold { font-weight: bold; text-align: right; }',
     '.small { font-size: 10pt; }',
-    '.small-bold { font-size: 10pt; font-weight: bold; }',
+    '.small-bold { font-size: 10pt; }',
     '.kvkk-title { margin-top: 12pt; margin-bottom: 6pt; font-size: 10pt; font-weight: bold; text-align: center; }',
     '.kvkk { font-size: 9pt; text-align: justify; }',
     '.blank-line { height: 12pt; margin: 0; }',

@@ -179,7 +179,6 @@ describe('editorA4Css', () => {
       'underline',
       'gap',
       'subheading',
-      'signature',
       'signature-block',
       'center',
       'blank',
@@ -191,8 +190,12 @@ describe('editorA4Css', () => {
     expect(css).toContain('.italic { font-style: italic; }');
     expect(css).toContain('.bold-italic { font-weight: bold; font-style: italic; }');
     expect(css).toContain('.underline { text-decoration: underline; }');
-    expect(css).toContain('.info, .party, .meta { font-weight: bold; margin-bottom: 0; }');
-    expect(css).toContain('.party { text-decoration: underline; }');
+    // Künye satırlarında sınıf bütün satırı kalın yapmaz; anahtar `<strong>` ile kalındır.
+    expect(css).toContain('.info, .meta { margin-bottom: 0; }');
+    expect(css).toContain(
+      '.party { font-weight: bold; text-decoration: underline; margin-bottom: 0; }',
+    );
+    expect(css).not.toContain('.info, .party, .meta { font-weight: bold');
     expect(css).toContain('.subheading { font-weight: bold; text-decoration: underline; }');
     expect(css).toContain('.gap { margin-top: 8pt; }');
     expect(css).toContain(
