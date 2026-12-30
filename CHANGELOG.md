@@ -2,6 +2,11 @@
 
 Bu proje [Semantic Versioning](https://semver.org/) kullanır.
 
+## [0.12.21] — 2026-12-30
+
+### Değişenler
+- Otomatik sürüm: js-udf-tools değişiklikleri
+
 ## [0.12.20] — 2026-12-29
 
 ### Düzeltilenler
@@ -456,3 +461,4 @@ UYAP Doküman Editörü ile aynı görünüm (`docs/UDF_EDITOR.md` §21–§25).
 [0.12.12]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.12
 [0.12.4]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.4
 [0.12.17]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.17
+[0.12.21]: https://github.com/saruapp/js-udf-tools/releases/tag/v0.12.21
